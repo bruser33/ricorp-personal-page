@@ -527,4 +527,75 @@ describe('SPEC-70 boletas fase 1', () => {
     /* PLATFORM_FEE_APPLIES_OFFLINE=true → 10 % por liquidar de seña + local. */
     void MIN;
   });
+
+  /* ─── Ronda de tests (mutaciones vivas del verifier de test-quality) ─── */
+  test('F04 corte de la rendición = PRIMER TaxRecord: un cobro sin respaldo entre el primero y el último se lista', async () => {
+    await t.payOnline({ time: '12:00' });
+    t.ctx.clock.now += HOUR;
+    const lost = await t.collectLocal({ time: '15:00' });
+    await TaxRecord.deleteMany({ appointmentId: lost.id });
+    t.ctx.clock.now += HOUR;
+    await t.payOnline({ time: '13:00' });
+    const rend = await t.get('/api/admin/rendicion?month=2027-01', t.admin.cookie);
+    const diffs = rend.json.fase1.boletas.diferencias;
+    assert.equal(diffs.length, 1, JSON.stringify(diffs));
+    assert.match(diffs[0], /Cobro sin respaldo/);
+  });
+
+  test('X03 "Registrar boleta" en un cobro del local marca emitido su TaxRecord local:<id> (sin doble emisión)', async () => {
+    await t.boot({ envOver: { SII_TAX_PROVIDER: 'manual' } });
+    const l = await t.collectLocal({ time: '15:00' });
+    let r = await TaxRecord.findOne({ sourceKey: `local:${l.id}`, docType: 39 }).lean();
+    assert.equal(r.status, 'por_emitir');
+    const reg = await t.post(`/api/admin/payments/${l.id}/boleta`, { number: '555' }, t.admin.cookie);
+    assert.equal(reg.status, 200, JSON.stringify(reg.json));
+    r = await TaxRecord.findById(r._id).lean();
+    assert.deepEqual([r.status, r.folio], ['emitida', '555']);
+    assert.equal(await TaxRecord.countDocuments({ appointmentId: l.id, docType: 39 }), 1);
+    const list = await t.get('/api/admin/boletas?status=por_emitir', t.admin.cookie);
+    assert.equal(list.json.items.length, 0);
+  });
+
+  test('X05b corregir el N° desde la ficha actualiza el folio que ve el cliente (receipt.boletaFolio)', async () => {
+    await t.boot({ envOver: { SII_TAX_PROVIDER: 'manual' } });
+    const a = await t.payOnline({ time: '12:00' });
+    assert.equal((await t.post(`/api/admin/payments/${a.id}/boleta`, { number: '777' }, t.admin.cookie)).status, 200);
+    assert.equal((await Appointment.findById(a.id).lean()).payment.receipt?.boletaFolio, '777');
+    assert.equal((await t.post(`/api/admin/payments/${a.id}/boleta`, { number: '779' }, t.admin.cookie)).status, 200);
+    assert.equal((await Appointment.findById(a.id).lean()).payment.receipt?.boletaFolio, '779');
+    assert.equal((await TaxRecord.findOne({ sourceKey: `online:${a.pi.id}`, docType: 39 }).lean()).folio, '779');
+  });
+
+  test('X17 deshacer la boleta de una gift card limpia su taxDoc', async () => {
+    const { GiftCard } = await import('../src/models/index.js');
+    await Business.updateOne({}, { $set: { 'giftCards.onlineEnabled': true } });
+    const c = await makeClient({ email: 'gcundo@clientes.test' });
+    const g = await t.post('/api/wstyle/gift-cards', { kind: 'monto', amountCLP: 20000, from: 'Ana', to: 'Luis', email: 'gcundo@clientes.test' }, c.cookie);
+    assert.equal(g.status, 201, JSON.stringify(g.json));
+    const pi = t.fx.pay(t.fx.lastSession().id);
+    await t.hook('payment_intent.succeeded', { id: pi.id });
+    const r = await TaxRecord.findOne({ sourceKey: `giftcard:${g.json.id}`, docType: 39 }).lean();
+    assert.equal((await t.post(`/api/admin/boletas/${r._id}/issued`, { folio: '450' }, t.admin.cookie)).status, 200);
+    assert.equal((await GiftCard.findById(g.json.id).lean()).payment.taxDoc?.number, '450');
+    assert.equal((await t.post(`/api/admin/boletas/${r._id}/undo`, {}, t.admin.cookie)).status, 200);
+    assert.equal((await GiftCard.findById(g.json.id).lean()).payment.taxDoc, undefined);
+  });
+
+  test('X20 CB-15 marcar la boleta de la seña no escribe el taxDoc de la cita ni tapa la boleta del resto', async () => {
+    const dep = await t.confirmDeposit({ time: '16:00', amount: 5000 });
+    const rd = await TaxRecord.findOne({ sourceKey: `deposit:${dep.id}`, docType: 39 }).lean();
+    assert.equal((await t.post(`/api/admin/boletas/${rd._id}/issued`, { folio: '600' }, t.admin.cookie)).status, 200);
+    let appt = await Appointment.findById(dep.id).lean();
+    assert.equal(appt.payment.taxDoc, undefined, 'la seña no respalda el pago de la cita');
+    assert.equal(appt.payment.receipt?.boletaFolio, undefined);
+    /* El resto se cobra en el local: su boleta queda por emitir (no hereda el folio de la seña). */
+    await Appointment.updateOne({ _id: dep.id }, { $set: { status: 'confirmada' } });
+    assert.equal((await t.post(`/api/admin/appointments/${dep.id}/collect`, { method: 'tarjeta' }, t.admin.cookie)).status, 200);
+    const rl = await TaxRecord.findOne({ sourceKey: `local:${dep.id}`, docType: 39 }).lean();
+    assert.deepEqual([rl.status, rl.folio ?? null, rl.amountCLP], ['por_emitir', null, 13000]);
+    appt = await Appointment.findById(dep.id).lean();
+    assert.equal(appt.payment.taxDoc, undefined);
+    const list = await t.get('/api/admin/boletas?status=por_emitir', t.admin.cookie);
+    assert.ok(list.json.items.some((x) => x.id === String(rl._id) || x._id === String(rl._id)), JSON.stringify(list.json.items.map((x) => x.id)));
+  });
 });

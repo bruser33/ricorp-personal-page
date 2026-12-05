@@ -1058,4 +1058,159 @@ describe('SPEC-70 Fintoc Split', () => {
     const out = execFileSync('git', ['check-ignore', 'server/fintoc-recipient.local.json'], { cwd: new URL('../..', import.meta.url).pathname }).toString().trim();
     assert.equal(out, 'server/fintoc-recipient.local.json');
   });
+
+  /* ─── Ronda de tests (mutaciones vivas del verifier de test-quality) ─── */
+  const paidGiftCard = async (email = `gc${Math.random().toString(36).slice(2, 7)}@clientes.test`) => {
+    const { GiftCard } = await import('../src/models/index.js');
+    const c = await makeClient({ email });
+    const g = await t.post('/api/wstyle/gift-cards', { kind: 'monto', amountCLP: 20000, from: 'Ana', to: 'Luis', email }, c.cookie);
+    assert.equal(g.status, 201, JSON.stringify(g.json));
+    const pi = t.fx.pay(t.fx.lastSession().id);
+    assert.equal((await t.hook('payment_intent.succeeded', { id: pi.id })).status, 200);
+    const card = () => GiftCard.findById(g.json.id).lean();
+    assert.equal((await card()).status, 'activa');
+    return { id: g.json.id, pi, card };
+  };
+
+  test('C20 gift card: refund.pending y refund.failed no la anulan; solo refund.succeeded', async () => {
+    const g = await paidGiftCard();
+    for (const status of ['pending', 'failed']) {
+      const rf = await refundNow(g.pi.id, status);
+      assert.equal((await t.hook(`refund.${status}`, { id: rf.id })).status, 200);
+      const c = await g.card();
+      assert.equal(c.status, 'activa', `refund.${status} no anula la gift card`);
+      assert.equal(c.payment.refundedAt, undefined);
+      assert.equal(c.payment.split.reversedAt, undefined);
+    }
+    const rf = await refundNow(g.pi.id, 'succeeded');
+    await t.hook('refund.succeeded', { id: rf.id });
+    assert.equal((await g.card()).status, 'anulada');
+  });
+
+  test('C10–C13 disputa de gift card que no calza con el Payment Intent (id, estado o monto distinto) → alerta, sin bloquear', async () => {
+    const cases = [
+      ['id distinto', (pi) => t.fx.setIntent(pi.id, { id: 'pi_otro_000' }), {}],
+      ['PI no cobrado', (pi) => t.fx.setIntent(pi.id, { status: 'failed' }), {}],
+      ['monto distinto', () => {}, { amount: 999 }],
+    ];
+    for (const [label, tamper, extra] of cases) {
+      const g = await paidGiftCard();
+      const piId = g.pi.id; // setIntent muta el mismo objeto que devolvió pay()
+      tamper(g.pi);
+      const n0 = await PanelNotification.countDocuments({ kind: 'payment_dispute_mismatch' });
+      assert.equal((await t.hook('dispute.lost', { id: `dsp_${label.replace(/\W/g, '')}`, payment_intent: piId, status: 'lost', ...extra })).status, 200);
+      const c = await g.card();
+      assert.notEqual(c.blocked, true, `${label}: no se bloquea`);
+      assert.equal(c.payment.chargebackAt, undefined, label);
+      assert.equal(await PanelNotification.countDocuments({ kind: 'payment_dispute_mismatch' }), n0 + 1, `${label}: alerta de disputa que no calza`);
+    }
+    /* Control positivo: el monto del aviso calza → contracargo. */
+    const g = await paidGiftCard();
+    await t.hook('dispute.lost', { id: 'dsp_ok', payment_intent: g.pi.id, status: 'lost', amount: 20000 });
+    assert.equal((await g.card()).blocked, true);
+  });
+
+  test('C14 dispute.expired sobre una gift card → contracargo (bloqueada)', async () => {
+    const g = await paidGiftCard();
+    assert.equal((await t.hook('dispute.expired', { id: 'dsp_exp', payment_intent: g.pi.id, status: 'expired' })).status, 200);
+    const c = await g.card();
+    assert.equal(c.blocked, true);
+    assert.ok(c.payment.chargebackAt);
+    assert.equal(c.payment.mpStatus, 'charged_back');
+  });
+
+  test('C19 gift card con webhook tardío que cruza la medianoche: paidAt y la boleta quedan con la fecha del pago aprobado', async () => {
+    const { TaxRecord } = await import('../src/models/index.js');
+    const { GiftCard } = await import('../src/models/index.js');
+    /* Pago aprobado a las 23:50 del 01-11 (Chile, UTC−3); el webhook llega a las 00:20 del 02-11. */
+    t.ctx.clock.now = Date.parse('2026-11-02T02:50:00Z');
+    const c = await makeClient({ email: 'gcmid@clientes.test' });
+    const g = await t.post('/api/wstyle/gift-cards', { kind: 'monto', amountCLP: 20000, from: 'Ana', to: 'Luis', email: 'gcmid@clientes.test' }, c.cookie);
+    const pi = t.fx.pay(t.fx.lastSession().id);
+    t.ctx.clock.now = Date.parse('2026-11-02T03:20:00Z');
+    await t.hook('payment_intent.succeeded', { id: pi.id });
+    const card = await GiftCard.findById(g.json.id).lean();
+    assert.equal(card.status, 'activa');
+    assert.equal(card.payment.paidAt.toISOString(), pi.transaction_date);
+    const r = await TaxRecord.findOne({ sourceKey: `giftcard:${g.json.id}`, docType: 39 }).lean();
+    assert.equal(r.chargedAt.toISOString(), pi.transaction_date);
+  });
+
+  test('P14 dispute.lost sobre un pago duplicado no pisa payment.dispute ni pasa el pago vigente a contracargo', async () => {
+    const { id, pi } = await t.paid();
+    const cs = (await t.appt(id)).payment.fintoc.checkoutSessionId;
+    const dup = t.fx.pay(cs);
+    await t.hook('payment_intent.succeeded', { id: dup.id });
+    assert.equal((await t.hook('dispute.lost', { id: 'dsp_duplost', payment_intent: dup.id, status: 'lost' })).status, 200);
+    const a = await t.appt(id);
+    assert.equal(a.payment.status, 'pagado');
+    assert.equal(a.payment.mpPaymentId, pi.id);
+    assert.equal(a.payment.dispute, undefined);
+    assert.equal(a.payment.chargebackAt, undefined);
+    assert.ok(await PanelNotification.exists({ kind: 'payment_dispute', body: { $regex: dup.id } }));
+  });
+
+  test('P07 el reembolso de un pago duplicado no le manda al cliente el aviso de "cita reembolsada"', async () => {
+    const { id } = await t.paid();
+    const cs = (await t.appt(id)).payment.fintoc.checkoutSessionId;
+    const dup = t.fx.pay(cs);
+    await t.hook('payment_intent.succeeded', { id: dup.id });
+    assert.equal((await t.post(`/api/admin/appointments/${id}/refund`, { paymentId: dup.id }, t.admin.cookie)).status, 200);
+    const d = (await t.appt(id)).payment.duplicates[0];
+    t.fx.setRefund(d.refundId, { status: 'succeeded' });
+    assert.equal((await t.hook('refund.succeeded', { id: d.refundId })).status, 200);
+    const a = await t.appt(id);
+    assert.equal(a.payment.duplicates[0].status, 'reembolsado');
+    assert.equal(a.payment.status, 'pagado');
+    assert.equal(t.mails(/^client_refunded/).length, 0);
+  });
+
+  test('B08 available() con el reintento vencido dispara el refresh en segundo plano', async () => {
+    const st = t.ctx.app.locals.fintocStatus;
+    t.fx.state.failEntities = 500;
+    await st.refresh();
+    assert.equal(st.available().reason, 'status_unknown');
+    const gets = () => t.fx.callsTo('GET', /^\/v2\/entities\//).length;
+    const n0 = gets();
+    t.fx.state.failEntities = null;
+    /* Antes del reintento (5 min) available() no consulta a Fintoc. */
+    t.ctx.clock.now += 4 * MIN;
+    assert.equal(st.available().reason, 'status_unknown');
+    assert.equal(st.state.refreshing, null);
+    assert.equal(gets(), n0);
+    t.ctx.clock.now += 1 * MIN;
+    assert.equal(st.available().reason, 'status_unknown', 'available() es síncrono: responde con el estado actual');
+    assert.ok(st.state.refreshing, 'quedó un refresh en curso');
+    await st.state.refreshing;
+    assert.ok(gets() > n0);
+    assert.equal(st.available().ok, true);
+  });
+
+  test('B12/B06 tras recuperarse, una segunda caída reinicia unknownSince y vuelve a alertar', async () => {
+    const st = t.ctx.app.locals.fintocStatus;
+    const alerts = () => PanelNotification.countDocuments({ kind: 'fintoc_split_unavailable' });
+    const t0 = t.ctx.clock.now;
+    t.fx.state.failEntities = 500;
+    await st.refresh();
+    t.ctx.clock.now = t0 + 61 * MIN;
+    await st.refresh();
+    assert.equal(await alerts(), 1);
+    /* Se recupera. */
+    t.fx.state.failEntities = null;
+    t.ctx.clock.now = t0 + 62 * MIN;
+    await st.refresh();
+    assert.equal(st.available().ok, true);
+    assert.equal(st.state.unknownSince, null);
+    /* Segunda caída: el reloj de "más de 1 h" parte de nuevo. */
+    t.fx.state.failEntities = 500;
+    t.ctx.clock.now = t0 + 63 * MIN;
+    await st.refresh();
+    assert.equal(st.state.unknownSince.getTime(), t0 + 63 * MIN);
+    t.ctx.clock.now = t0 + 70 * MIN;
+    await st.refresh();
+    assert.equal(await alerts(), 1, 'a los 7 min de la segunda caída todavía no alerta');
+    t.ctx.clock.now = t0 + 124 * MIN;
+    await st.refresh();
+    assert.equal(await alerts(), 2, 'pasada 1 h de la segunda caída vuelve a alertar');
+  });
 });
