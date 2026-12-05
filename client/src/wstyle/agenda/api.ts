@@ -67,24 +67,59 @@ export async function upload<T>(path: string, file: File, { timeoutMs = 60_000 }
   return data as T;
 }
 
-/* CB-15: Render free "duerme" la API; el primer pedido puede tardar. Reintenta hasta `windowMs` (30 s) mientras no
-   haya respuesta, avisando con onWaking para mostrar "Despertando la agenda…". Un error con respuesta no se reintenta. */
-export async function wakeAndGet<T>(path: string, { windowMs = 30_000, onWaking }: { windowMs?: number; onWaking?: () => void } = {}): Promise<T> {
+/* CB-15 + SPEC-72: Render free "duerme" la API y un arranque en frío tarda hasta ~60 s. Las llamadas de cuenta y el
+   catálogo reintentan mientras NO haya respuesta, hasta 90 s por acción (RN-07), y avisan con onWaking a los 2,5 s para
+   mostrar "Despertando la agenda…". RN-05: solo se reintenta sin respuesta (red/timeout, status 0) o con un 502/503/504
+   sin código de la API (el proxy de Render mientras arranca). Una respuesta de la API nunca se reintenta. */
+export const WAKE = { windowMs: 90_000, noticeMs: 2500, retryMs: 2500 };
+export const WAKING_TEXT = 'Despertando la agenda… puede tardar hasta un minuto.';
+
+export interface WakeOpts {
+  windowMs?: number;
+  onWaking?: () => void;
+  onRetry?: (e: ApiError) => void;         // un intento falló (sin respuesta o proxy) y se va a repetir (RN-06)
+}
+
+export function isWakeRetryable(e: unknown) {
+  if (!(e instanceof ApiError)) return false;
+  if (e.status === 0) return true;
+  return [502, 503, 504].includes(e.status) && e.data.error === undefined;
+}
+
+export async function withWake<T>(call: (timeoutMs: number) => Promise<T>, { windowMs = WAKE.windowMs, onWaking, onRetry }: WakeOpts = {}): Promise<T> {
   const started = Date.now();
-  const slow = setTimeout(() => onWaking?.(), 2500);
+  const slow = setTimeout(() => onWaking?.(), WAKE.noticeMs);
   try {
     for (;;) {
       try {
-        return await api<T>(path, { timeoutMs: Math.max(1000, windowMs - (Date.now() - started)) });
+        return await call(Math.max(1000, windowMs - (Date.now() - started)));
       } catch (e) {
-        if (!isNetwork(e) || Date.now() - started >= windowMs - 1000) throw e;
-        onWaking?.();
-        await new Promise((r) => setTimeout(r, 2500));
+        if (!isWakeRetryable(e)) throw e;
+        const left = windowMs - (Date.now() - started);
+        // Se acabó la ventana: siempre como "sin conexión" (status 0), aunque lo último haya sido un 502 del proxy.
+        if (left <= 1000) throw (e as ApiError).status === 0 ? e : new ApiError(0, 'network', 'No pudimos conectar con la agenda');
+        onRetry?.(e as ApiError);
+        await new Promise((r) => setTimeout(r, Math.min(WAKE.retryMs, left - 1000)));
       }
     }
   } finally {
     clearTimeout(slow);
   }
+}
+
+export const wakeApi = <T>(path: string, init: { method?: string; body?: unknown } = {}, opts: WakeOpts = {}) =>
+  withWake((timeoutMs) => api<T>(path, { ...init, timeoutMs }), opts);
+
+export const wakeAndGet = <T>(path: string, opts: WakeOpts = {}) => wakeApi<T>(path, {}, opts);
+
+/* POST que manda un correo (reenviar confirmación, recuperar): NO se repite, porque un intento sin respuesta pudo
+   haber llegado (el server cuenta el reenvío antes de enviar; /forgot mandaría dos correos). Primero se despierta la
+   API con GET /api/health (idempotente, con la espera de 90 s) y después va un solo POST. */
+export async function wakeThenPost<T>(path: string, body: unknown, onWaking?: () => void): Promise<T> {
+  await wakeApi<unknown>('/api/health', {}, { onWaking }).catch((e) => {
+    if (isNetwork(e)) throw e;
+  });
+  return api<T>(path, { method: 'POST', body });
 }
 
 // ─── Tipos de la API
@@ -196,26 +231,44 @@ export const giftCards = {
 };
 
 export const auth = {
-  config: () => api<{ facebook: boolean; google?: boolean }>('/api/auth/config'),
-  me: () => api<{ user: User }>('/api/auth/me').then((r) => r.user),
-  emailStatus: (email: string) => api<{ exists: boolean; hasPassword: boolean }>('/api/auth/email-status', { method: 'POST', body: { email } }),
-  register: (body: { email: string; name: string; phone: string; password: string }) => api<{ user: User; verificationSent: boolean }>('/api/auth/register', { method: 'POST', body }),
-  login: (email: string, password: string) => api<{ user: User }>('/api/auth/login', { method: 'POST', body: { email, password } }).then((r) => r.user),
+  // SPEC-72: las de cuenta esperan a que despierte la agenda (wakeApi); onWaking = mostrar "Despertando la agenda…".
+  config: (onWaking?: () => void) => wakeApi<{ facebook: boolean; google?: boolean }>('/api/auth/config', {}, { onWaking }),
+  me: (onWaking?: () => void) => wakeApi<{ user: User }>('/api/auth/me', {}, { onWaking }).then((r) => r.user),
+  emailStatus: (email: string, onWaking?: () => void) => wakeApi<{ exists: boolean; hasPassword: boolean }>('/api/auth/email-status', { method: 'POST', body: { email } }, { onWaking }),
+  register: (body: { email: string; name: string; phone: string; password: string }, opts: WakeOpts = {}) => wakeApi<{ user: User; verificationSent: boolean }>('/api/auth/register', { method: 'POST', body }, opts),
+  login: (email: string, password: string, onWaking?: () => void) => wakeApi<{ user: User }>('/api/auth/login', { method: 'POST', body: { email, password } }, { onWaking }).then((r) => r.user),
   logout: () => api<{ ok: boolean }>('/api/auth/logout', { method: 'POST', body: {} }),
   update: (body: { name?: string; phone?: string; whatsappOptIn?: boolean }) => api<{ user: User }>('/api/auth/me', { method: 'PATCH', body }).then((r) => r.user),
   addClientRole: () => api<{ user: User }>('/api/auth/me/client-role', { method: 'POST', body: {} }).then((r) => r.user),
-  resendVerification: () => api<{ ok: boolean }>('/api/auth/resend-verification', { method: 'POST', body: {} }),
+  resendVerification: (onWaking?: () => void) => wakeThenPost<{ ok: boolean; alreadyVerified?: boolean }>('/api/auth/resend-verification', {}, onWaking),
   verifyEmail: (token: string) => api<{ ok: boolean }>('/api/auth/verify-email', { method: 'POST', body: { token } }),
-  forgot: (email: string) => api<{ message: string }>('/api/auth/forgot', { method: 'POST', body: { email } }),
+  forgot: (email: string, onWaking?: () => void) => wakeThenPost<{ message: string }>('/api/auth/forgot', { email }, onWaking),
   reset: (token: string, password: string) => api<{ ok: boolean }>('/api/auth/reset', { method: 'POST', body: { token, password } }),
   remove: () => api<{ ok: boolean }>('/api/auth/me', { method: 'DELETE' }),
   fbLink: (token: string, password: string) => api<{ user: User; returnTo?: string }>('/api/auth/facebook/link', { method: 'POST', body: { token, password } }),
-  fbComplete: (token: string, email: string, phone: string) => api<{ user?: User; pending?: string; returnTo?: string }>('/api/auth/facebook/complete', { method: 'POST', body: { token, email, phone } }),
+  fbComplete: (token: string, email: string, phone: string) => api<{ user?: User; pending?: string; returnTo?: string; verificationSent?: boolean; linkSent?: boolean }>('/api/auth/facebook/complete', { method: 'POST', body: { token, email, phone } }),
   facebookStartUrl: (returnTo: string) => `${API_BASE}/api/auth/facebook/start?r=${encodeURIComponent(returnTo)}`,
   // SPEC-38: Google (OAuth en el server). Con contraseña existente se confirma con googleLink.
   googleStartUrl: (returnTo: string) => `${API_BASE}/api/auth/google/start?r=${encodeURIComponent(returnTo)}`,
   googleLink: (token: string, password: string) => api<{ user: User; returnTo?: string }>('/api/auth/google/link', { method: 'POST', body: { token, password } }),
 };
+
+/* SPEC-72 RN-06: si un intento de registro quedó sin respuesta y el reintento recibe 409 email_taken, el primero creó
+   la cuenta: se entra con el mismo correo y contraseña. verificationSent null = no sabemos si salió el correo. */
+export async function registerAccount(body: { email: string; name: string; phone: string; password: string }, onWaking?: () => void): Promise<{ user: User; verificationSent: boolean | null }> {
+  let lost = false;
+  try {
+    // Solo "sin respuesta" (status 0) pudo haber creado la cuenta; un 502/503 del proxy no llegó a la API.
+    return await auth.register(body, { onWaking, onRetry: (e) => { if (e.status === 0) lost = true; } });
+  } catch (e) {
+    if (!lost || !(e instanceof ApiError) || e.code !== 'email_taken') throw e;
+    try {
+      return { user: await auth.login(body.email, body.password, onWaking), verificationSent: null };
+    } catch {
+      throw e;
+    }
+  }
+}
 
 export const agenda = {
   catalog: (onWaking?: () => void) => wakeAndGet<Catalog>('/api/wstyle/catalog', { onWaking }),

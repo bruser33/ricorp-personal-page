@@ -17,12 +17,15 @@ import {
 import { appendCookie, parseCookies, serializeCookie } from '../lib/cookies.js';
 import { signState, verifyState } from '../lib/facebook.js';
 import { linkFacebookMail, linkGoogleMail, resetPasswordMail, verifyEmailMail } from '../lib/emails.js';
+import { maskEmail } from '../lib/mailer.js';
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const FB_NONCE_COOKIE = 'ws_fb_nonce';
 const GG_NONCE_COOKIE = 'ws_gg_nonce';
 export const LOGIN_LIMIT = { max: 5, windowMs: 15 * MIN };
+/* SPEC-72 RN-04: "Reenviar el correo" de confirmación, por usuario. */
+export const RESEND_LIMIT = { gapMs: MIN, max: 5, windowMs: HOUR };
 
 /* Solo rutas propias como destino de vuelta (sin open redirect). */
 export function safeReturnTo(r, fallback = '/wstyle/cuenta/') {
@@ -47,11 +50,41 @@ function createLoginLimiter({ max, windowMs }, clock) {
   };
 }
 
+/* Reenvíos de confirmación por usuario (en memoria, como el límite de login). Solo cuentan los que se
+   intentaron enviar: un 429 no suma. */
+export function createResendLimiter({ gapMs, max, windowMs }, clock) {
+  const sent = new Map();
+  const recent = (id) => {
+    const list = (sent.get(id) || []).filter((t) => clock() - t < windowMs);
+    if (!list.length) sent.delete(id);
+    return list;
+  };
+  return {
+    size: () => sent.size,
+    blocked(id) {
+      const list = recent(id);
+      return list.length >= max || (list.length > 0 && clock() - list[list.length - 1] < gapMs);
+    },
+    hit: (id) => sent.set(id, [...recent(id), clock()]),
+  };
+}
+
 export function createAuthRouter({ env, clock, mailer, logger, facebook, google = { enabled: false }, frontUrl, secret, loginLimit = LOGIN_LIMIT, onAccountDeleted, onBarberFacebook = null, onWhatsappOptOut = null }) {
   const r = express.Router();
   const h = (fn) => handle(fn, logger);
   const loginLimiter = createLoginLimiter(loginLimit, clock);
   r.loginLimiter = loginLimiter;
+  const resendLimiter = createResendLimiter(RESEND_LIMIT, clock);
+
+  /* SPEC-72: un correo de cuenta que no sale queda en el log con tipo, destinatario enmascarado, modo y motivo. */
+  /* El mailer real ya deja la línea (con plantilla y modo) y lo marca con `logged`; aquí solo se registra lo que no. */
+  async function sendAccountMail(kind, to, mail) {
+    const out = await Promise.resolve()
+      .then(() => mailer.send({ to, ...mail, template: kind }))
+      .catch((err) => ({ ok: false, status: 'failed', error: err?.message || String(err) }));
+    if (!out?.ok && !out?.logged) logger.error(`[mail] error ${kind} → ${maskEmail(to)} (${mailer.mode || 'desconocido'}): ${out?.error || out?.status || 'sin motivo'}`);
+    return Boolean(out?.ok);
+  }
 
   const requireUser = (req) => {
     if (!req.user) throw new HttpError(401, 'unauthorized', 'Inicia sesión para continuar');
@@ -61,9 +94,7 @@ export function createAuthRouter({ env, clock, mailer, logger, facebook, google 
   async function sendVerification(user) {
     const token = await issueToken({ type: 'verify_email', userId: user._id, ttlMs: 24 * HOUR, now: clock() });
     const mail = verifyEmailMail({ name: user.name, url: `${frontUrl}/wstyle/cuenta/confirmar/?t=${token}` });
-    const out = await mailer.send({ to: user.email, ...mail });
-    if (!out.ok) logger.error('[auth] no se pudo enviar "Confirma tu correo" a', user.email);
-    return out.ok;
+    return sendAccountMail('verify_email', user.email, mail);
   }
 
   r.get('/config', (_req, res) => res.json({ facebook: facebook.enabled, google: Boolean(google.enabled) }));
@@ -175,6 +206,9 @@ export function createAuthRouter({ env, clock, mailer, logger, facebook, google 
   r.post('/resend-verification', h(async (req, res) => {
     const user = requireUser(req);
     if (user.emailVerified || !user.email) return res.json({ ok: true, alreadyVerified: user.emailVerified });
+    const id = String(user._id);
+    if (resendLimiter.blocked(id)) throw new HttpError(429, 'too_many_requests', 'Ya te enviamos uno hace poco. Espera un minuto para pedir otro.');
+    resendLimiter.hit(id);
     res.json({ ok: await sendVerification(user) });
   }));
 
@@ -212,7 +246,8 @@ export function createAuthRouter({ env, clock, mailer, logger, facebook, google 
     const user = isEmail(email) ? await User.findOne({ email, status: 'active' }) : null;
     if (user) {
       const token = await issueToken({ type: 'reset_password', userId: user._id, ttlMs: HOUR, now: clock() });
-      await mailer.send({ to: user.email, ...resetPasswordMail({ name: user.name, url: `${frontUrl}/wstyle/cuenta/recuperar/?t=${token}` }) });
+      /* RN-03 (SPEC-72): si el envío falla, la respuesta es la misma; el fallo solo queda en el log. */
+      await sendAccountMail('reset_password', user.email, resetPasswordMail({ name: user.name, url: `${frontUrl}/wstyle/cuenta/recuperar/?t=${token}` }));
     }
     res.json({ ok: true, message: 'Si existe una cuenta con ese correo, te enviamos un link' });
   }));
@@ -368,10 +403,11 @@ export function createAuthRouter({ env, clock, mailer, logger, facebook, google 
     if (existing) {
       /* Se verifica por correo ANTES de vincular a una cuenta existente. */
       const t = await issueToken({ type: 'verify_email', userId: existing._id, ttlMs: 24 * HOUR, now: clock(), data: { facebookId: doc.data.facebookId } });
-      await mailer.send({ to: existing.email, ...linkFacebookMail({ name: existing.name, url: `${frontUrl}/wstyle/cuenta/confirmar/?t=${t}` }) });
+      /* SPEC-72 RN-02: el cliente solo dice "te enviamos un link" si salió. */
+      const linkSent = await sendAccountMail('fb_link_email', existing.email, linkFacebookMail({ name: existing.name, url: `${frontUrl}/wstyle/cuenta/confirmar/?t=${t}` }));
       doc.usedAt = new Date(clock());
       await doc.save();
-      return res.status(202).json({ pending: 'check_email' });
+      return res.status(202).json({ pending: 'check_email', linkSent });
     }
     const user = await User.create({
       email,
@@ -384,8 +420,8 @@ export function createAuthRouter({ env, clock, mailer, logger, facebook, google 
     doc.usedAt = new Date(clock());
     await doc.save();
     await startSession(res, user._id, { env, now: clock() });
-    await sendVerification(user);
-    res.status(201).json({ user: publicUser(user), returnTo: doc.data.returnTo });
+    const verificationSent = await sendVerification(user);
+    res.status(201).json({ user: publicUser(user), returnTo: doc.data.returnTo, verificationSent });
   }));
 
   /* ─── Google (SPEC-38 RN-22…RN-27): mismo patrón que Facebook, con `gg` en la vuelta. */
@@ -434,8 +470,8 @@ export function createAuthRouter({ env, clock, mailer, logger, facebook, google 
          al confirmar, se quitan las identidades y el celular que no fueron verificados (toma previa). */
       if (!existing.emailVerified) {
         const t = await issueToken({ type: 'verify_email', userId: existing._id, ttlMs: 24 * HOUR, now, data: { googleId: profile.id, takeover: true } });
-        await mailer.send({ to: existing.email, ...linkGoogleMail({ name: existing.name, url: `${frontUrl}/wstyle/cuenta/confirmar/?t=${t}` }) });
-        return res.redirect(302, front(returnTo, { gg: 'revisa_correo' }));
+        const sent = await sendAccountMail('gg_link_email', existing.email, linkGoogleMail({ name: existing.name, url: `${frontUrl}/wstyle/cuenta/confirmar/?t=${t}` }));
+        return res.redirect(302, front(returnTo, { gg: sent ? 'revisa_correo' : 'correo_no_enviado' }));
       }
       existing.identities.push({ provider: 'google', providerUserId: profile.id });
       existing.emailVerified = true;
