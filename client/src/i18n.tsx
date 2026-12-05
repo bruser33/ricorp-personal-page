@@ -12,6 +12,7 @@ const translations: Record<Lang, Dict> = {
   eng: {
     'nav.contact': 'Contact',
     'nav.news': 'Timeline',
+    'nav.lab': 'Lab',
     'bitacora.title': 'Timeline',
     'bitacora.desde': 'Working professionally since ',
     'bitacora.anios': '{n} years of track record, milestone by milestone.',
@@ -66,6 +67,7 @@ const translations: Record<Lang, Dict> = {
   esp: {
     'nav.contact': 'Contacto',
     'nav.news': 'Trayectoria',
+    'nav.lab': 'Lab',
     'bitacora.title': 'Trayectoria',
     'bitacora.desde': 'Trabajo profesionalmente desde ',
     'bitacora.anios': '{n} años de trayectoria, hito a hito.',

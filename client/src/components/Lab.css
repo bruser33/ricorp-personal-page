@@ -1,0 +1,356 @@
+/* ============================================================
+   Ricorp Lab (ricorp.cl/lab): hero corto, 3 planes, nota de pago y FAQ.
+   Misma paleta que el resto del sitio (tokens de index.css): fondo oscuro,
+   superficies --bg-card y el degradé azul→magenta como acento.
+   ============================================================ */
+.lab {
+  position: relative;
+  min-height: calc(100vh - var(--header-h));
+  display: flex;
+  flex-direction: column;
+  padding: clamp(48px, 7vw, 112px) 0 0;
+}
+
+.lab > .footline {
+  margin-top: auto;
+}
+
+.lab-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(32px, 4vw, 56px);
+  padding-bottom: clamp(48px, 6vw, 96px);
+}
+
+/* --- Hero --------------------------------------------------------------- */
+@keyframes labIn {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.lab-hero {
+  max-width: 900px;
+  animation: labIn 700ms var(--ease-figma-out) 150ms both;
+}
+
+.lab-hero__title {
+  margin: 0;
+  font-size: clamp(34px, 4.6vw, 76px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.025em;
+  color: var(--fg);
+}
+
+.lab-hero__sub {
+  margin: 20px 0 0;
+  font-size: clamp(16px, 1.3vw, 22px);
+  color: var(--fg-muted);
+}
+
+/* --- Selector de origen (SPEC-71): Chile (CLP) · extranjero (USD) -------- */
+.lab-origin-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: calc(-1 * clamp(8px, 1.5vw, 24px));
+  animation: labIn 700ms var(--ease-figma-out) 220ms both;
+}
+
+.lab-origin {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 999px;
+  background: var(--bg-card-overlay);
+  border: 1px solid var(--border);
+}
+
+.lab-origin__btn {
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-hover) var(--ease-figma-out),
+    color var(--dur-hover) var(--ease-figma-out);
+}
+
+.lab-origin__btn:hover {
+  color: var(--fg);
+}
+
+.lab-origin__btn.is-active {
+  background: var(--accent-violet);
+  color: #fff;
+}
+
+.lab-origin__btn:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+
+.lab-origin__hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--fg-muted);
+  text-align: center;
+}
+
+/* --- Planes ------------------------------------------------------------- */
+.lab-plans {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(16px, 2vw, 28px);
+  align-items: stretch;
+}
+
+.lab-plan {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: clamp(24px, 2.4vw, 36px);
+  border-radius: 20px;
+  background: var(--bg-card-overlay);
+  border: 1px solid var(--border);
+  animation: labIn 700ms var(--ease-figma-out) both;
+}
+
+.lab-plan:nth-child(1) { animation-delay: 300ms; }
+.lab-plan:nth-child(2) { animation-delay: 420ms; }
+.lab-plan:nth-child(3) { animation-delay: 540ms; }
+
+/* El recomendado lleva el borde con el degradé del sitio (padding-box + border-box). */
+.lab-plan--featured {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--bg-card), var(--bg-card)) padding-box,
+    var(--gradient-text) border-box;
+}
+
+.lab-plan__badge {
+  position: absolute;
+  top: -12px;
+  left: clamp(24px, 2.4vw, 36px);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--gradient-text);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.lab-plan__name {
+  margin: 0;
+  font-size: clamp(22px, 1.8vw, 30px);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.lab-plan__pricing {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* flex-wrap: el CLP más largo ($284.990) baja el «/mes» antes que desbordar. */
+.lab-plan__price {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.lab-plan__ref {
+  margin: 0;
+  font-size: 14px;
+  color: var(--fg-muted);
+}
+
+.lab-plan__amount {
+  font-size: clamp(40px, 3.6vw, 60px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--fg);
+}
+
+.lab-plan__period {
+  font-size: 16px;
+  color: var(--fg-muted);
+}
+
+.lab-plan__benefits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  color: var(--fg-secondary);
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.lab-plan__benefits li {
+  position: relative;
+  padding-left: 22px;
+}
+
+.lab-plan__benefits li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.5em;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-blue-active);
+}
+
+.lab-plan__cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-violet);
+  color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-hover) var(--ease-figma-out),
+    transform var(--dur-hover) var(--ease-figma-out);
+}
+
+.lab-plan__cta:hover {
+  background: var(--accent-blue-active);
+  transform: translateY(-1px);
+}
+
+.lab-plan__cta:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 3px;
+}
+
+.lab-plan__cta--soon,
+.lab-plan__cta--soon:hover {
+  background: var(--bg-overlay-20);
+  border: 1px solid var(--border);
+  color: var(--fg-muted);
+  cursor: not-allowed;
+  transform: none;
+}
+
+.lab-note {
+  margin: calc(-1 * clamp(12px, 2vw, 28px)) 0 0;
+  font-size: 13px;
+  color: var(--fg-muted);
+  text-align: center;
+}
+
+/* --- FAQ ---------------------------------------------------------------- */
+.lab-faq {
+  /* Anula el padding global de <section> (App.css). */
+  padding: 0;
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.lab-faq__title {
+  margin: 0 0 16px;
+  font-size: clamp(22px, 2vw, 32px);
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.lab-faq__item {
+  border-top: 1px solid var(--border);
+}
+
+.lab-faq__item:last-child {
+  border-bottom: 1px solid var(--border);
+}
+
+.lab-faq__item summary {
+  padding: 18px 0;
+  cursor: pointer;
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.lab-faq__item p {
+  margin: 0 0 18px;
+  color: var(--fg-secondary);
+  line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lab-hero,
+  .lab-origin-wrap,
+  .lab-plan {
+    animation: none;
+  }
+}
+
+/* --- Responsive --------------------------------------------------------- */
+@media (max-width: 960px) {
+  .lab-plans {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 520px;
+    width: 100%;
+    margin: 0 auto;
+  }
+}
+
+@media (max-width: 480px) {
+  /* En 390 px las dos opciones se reparten el ancho y pueden ir en 2 líneas. */
+  .lab-origin {
+    display: flex;
+    width: 100%;
+    border-radius: 22px;
+  }
+
+  .lab-origin__btn {
+    flex: 1 1 0;
+    padding: 6px 10px;
+    font-size: 14px;
+    line-height: 1.2;
+    border-radius: 18px;
+  }
+}
+
+@media (max-width: 400px) {
+  .lab-plan {
+    padding: 22px 18px;
+  }
+
+  .lab-plan__badge {
+    left: 18px;
+  }
+}

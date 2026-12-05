@@ -5,6 +5,7 @@ import { Hero } from './components/Hero';
 import { Projects } from './components/Projects';
 import { News } from './components/News';
 import { Contact } from './components/Contact';
+import { Lab } from './components/Lab';
 import { useReveal } from './hooks/useReveal';
 import { introTotalMs } from './intro';
 import { glideToSection, isGliding, prefersReducedMotion } from './lib/glideTo';
@@ -87,6 +88,8 @@ function useBlobMorph(enabled: boolean, pagina: string) {
       /* Página Trayectoria: como en el Figma, lo primero que se ve es el glow
          al centro, detrás de donde aparece la portada. */
       { id: 'trayectoria', scale: 1.6, anchor: '.news-featured__media', opacity: 1 },
+      /* Página Lab: el glow detrás del título del hero. */
+      { id: 'lab', scale: 1.4, anchor: '.lab-hero__title', opacity: 1 },
     ];
     const grain = document.querySelector<HTMLElement>('.blob-grain');
     const header = () =>
@@ -338,7 +341,7 @@ export default function App() {
       <div className={siteReady ? 'site-ready' : 'site-pre'} aria-hidden={!siteReady}>
         <Header introDone={siteReady} />
         {/* Una página por ruta (lib/rutas.ts): Inicio (hero + proyectos),
-            Contacto y Trayectoria. Contacto y Trayectoria eran una sección del
+            Contacto, Trayectoria y Lab. Contacto y Trayectoria eran una sección del
             home y una vista con #hash; ahora tienen URL propia. `key` remonta
             <main> al cambiar, así cada página arranca con sus animaciones de
             entrada. Si se reordenan secciones del home, revisar las paradas de
@@ -355,6 +358,7 @@ export default function App() {
               un link directo o una recarga correrían escondidas detrás de él. */}
           {pagina === 'contacto' && siteReady && <Contact />}
           {pagina === 'trayectoria' && siteReady && <News />}
+          {pagina === 'lab' && siteReady && <Lab />}
         </main>
       </div>
     </>

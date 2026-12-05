@@ -2,16 +2,18 @@ import { useEffect, useState } from 'react';
 import type { MouseEvent } from 'react';
 
 /* Páginas del sitio. Cada una tiene su propia URL (ricorp.cl/contacto,
-   ricorp.cl/trayectoria): se pueden compartir, recargar y el botón atrás las
+   ricorp.cl/trayectoria, ricorp.cl/lab): se pueden compartir, recargar y el botón atrás las
    recorre. El cambio de página no recarga: se reemplaza el contenido de <main>.
    GitHub Pages sirve esas rutas porque el build copia index.html a
-   dist/contacto/ y dist/trayectoria/ (scripts/paginas-spa.mjs). */
-export type Pagina = 'inicio' | 'contacto' | 'trayectoria';
+   dist/contacto/, dist/trayectoria/ y dist/lab/ (scripts/paginas-spa.mjs). */
+export type Pagina = 'inicio' | 'contacto' | 'trayectoria' | 'lab';
 
 export const RUTAS: Record<Pagina, string> = {
   inicio: '/',
   contacto: '/contacto',
   trayectoria: '/trayectoria',
+  // Planes de Ricorp Lab (SPEC-71: Mercado Pago para Chile, Whop para el extranjero).
+  lab: '/lab',
 };
 
 const EVENTO_RUTA = 'ricorp:ruta';
@@ -34,6 +36,7 @@ export function paginaDeUrl(): Pagina {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   if (path === RUTAS.contacto) return 'contacto';
   if (path === RUTAS.trayectoria) return 'trayectoria';
+  if (path === RUTAS.lab) return 'lab';
   return 'inicio';
 }
 

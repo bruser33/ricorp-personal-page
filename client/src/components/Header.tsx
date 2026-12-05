@@ -7,12 +7,13 @@ import './Header.css';
 
 const BASE = import.meta.env.BASE_URL;
 
-/* Navbar: Inicio · Contacto · Trayectoria, en ese orden. Cada una es una
+/* Navbar: Inicio · Contacto · Trayectoria · Lab, en ese orden. Cada una es una
    página propia (ver lib/rutas.ts); "Nosotros" se fue (pedido 2026-10-18). */
 const NAV: { pagina: Pagina; clave: string }[] = [
   { pagina: 'inicio', clave: 'nav.home' },
   { pagina: 'contacto', clave: 'nav.contact' },
   { pagina: 'trayectoria', clave: 'nav.news' },
+  { pagina: 'lab', clave: 'nav.lab' },
 ];
 
 /* `introDone` = el logo del splash ya aterrizó en el header. En mobile ese es el
