@@ -8,7 +8,8 @@ import Shell from '../components/Shell';
 import { Notice, Spinner, StatusPill, Unavailable } from '../components/ui';
 import { ReferenceEditor, ReferenceSummary } from '../components/StylePhotos';
 import { addDays, clp, localDate, localTime, longDay } from '../util';
-import { payTotalLabel, payView } from '../pay';
+import { boletaLine, paidWith, payTotalLabel, payView } from '../pay';
+import { openingLabel, providerName } from '../../payments';
 import { DepositBox } from '../components/DepositBox';
 import { depositTag } from '../deposit';
 
@@ -24,6 +25,7 @@ export default function AppointmentPage({ ctx }: { ctx: AgendaCtx }) {
   const inv = new URLSearchParams(location.search).get('inv');
   const token = new URLSearchParams(location.search).get('t');
   // SPEC-35: vuelta del checkout de Mercado Pago (?pago=approved|pending|failure) o checkout que no abrió (?pago=error).
+  // SPEC-70: Fintoc vuelve a la misma página; el estado igual lo decide el server.
   const returning = new URLSearchParams(location.search).get('pago');
   const [appt, setAppt] = useState<Appointment | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'notfound' | 'error'>('loading');
@@ -74,7 +76,7 @@ export default function AppointmentPage({ ctx }: { ctx: AgendaCtx }) {
       location.assign(co.initPoint);
     } catch (e) {
       setPaying(false);
-      setMsg({ tone: 'error', text: e instanceof ApiError && e.status ? e.message : 'No pudimos abrir Mercado Pago. Inténtalo de nuevo.' });
+      setMsg({ tone: 'error', text: e instanceof ApiError && e.status ? e.message : `No pudimos abrir ${openTarget(appt?.payment.provider)}. Inténtalo de nuevo.` });
       if (e instanceof ApiError && e.status === 409) setTick((n) => n + 1);
     }
   }
@@ -140,7 +142,7 @@ export default function AppointmentPage({ ctx }: { ctx: AgendaCtx }) {
         <h1 className="ag-h2" id="ag-appt-title">{appt.service.name} con {appt.professional.name}</h1>
         {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
         {appt.guest && <p className="ag-muted" data-guest="">Abriste tu cita desde el link de WhatsApp: puedes verla y cancelarla. Para otras acciones, <a href={here}>inicia sesión</a>.</p>}
-        {isClient && returning === 'error' && view === 'due' && !msg && <Notice tone="error">No pudimos abrir Mercado Pago. Reintenta o elige pagar en el local.</Notice>}
+        {isClient && returning === 'error' && view === 'due' && !msg && <Notice tone="error">No pudimos abrir {openTarget(appt.payment.provider)}. Reintenta o elige pagar en el local.</Notice>}
 
         {isClient && view !== 'none' && (
           <PayBox appt={appt} view={view} busy={busy || paying} canPay={can('pay')} canLocal={can('pay_local')}
@@ -167,6 +169,8 @@ export default function AppointmentPage({ ctx }: { ctx: AgendaCtx }) {
           <PriceBreakdown pricing={appt.pricing} serviceName={appt.service.name} totalLabel={payTotalLabel(appt)} />
           {/* SPEC-37: el comprobante del pago (desde 2025 es obligatorio entregarlo al cliente). */}
           {appt.payment.backing && <div data-backing={appt.payment.backing.kind}><dt>Comprobante</dt><dd>{appt.payment.backing.label}</dd></div>}
+          {/* SPEC-70 RN-19: N° de operación de Fintoc y, si ya se emitió, el folio de la boleta manual. */}
+          {!appt.payment.backing && boletaLine(appt.payment) && <div data-boleta-folio={appt.payment.boletaFolio ?? ''}><dt>Comprobante</dt><dd>{boletaLine(appt.payment)}</dd></div>}
         </dl>
         {appt.note && <p className="ag-muted">Nota: {appt.note}</p>}
         {/* SPEC-59: estilo elegido y foto propia; el cliente la cambia o quita mientras la cita no termina (RN-09). */}
@@ -215,9 +219,12 @@ function PayBox({ appt, view, busy, canPay, canLocal, onPay, onLocal }: {
   // SPEC-60: con gift card se paga solo el resto.
   const total = clp.format(appt.pricing.dueCLP ?? appt.pricing.totalCLP);
   const until = appt.payment.holdUntil ? localTime(appt.payment.holdUntil) : null;
+  // SPEC-70: textos según el proveedor del pago (sin proveedor guardado = Mercado Pago, pagos anteriores).
+  const provider = appt.payment.provider;
+  const name = providerName(provider);
   const actions = (retry: boolean) => (canPay || canLocal) && (
     <div className="ag-actions ag-actions--wrap">
-      {canPay && <button type="button" className="btn btn--primary" disabled={busy} onClick={onPay} data-pay-action="pay">{busy ? 'Abriendo Mercado Pago…' : retry ? 'Reintentar pago' : `Ir a pagar ${total}`}</button>}
+      {canPay && <button type="button" className="btn btn--primary" disabled={busy} onClick={onPay} data-pay-action="pay">{busy ? openingLabel(provider) : retry ? 'Reintentar pago' : `Ir a pagar ${total}`}</button>}
       {canLocal && <button type="button" className="btn btn--ghost" disabled={busy} onClick={onLocal} data-pay-action="local">{retry ? 'Pagar en el local' : 'Cambiar a pagar en el local'}</button>}
     </div>
   );
@@ -227,8 +234,17 @@ function PayBox({ appt, view, busy, canPay, canLocal, onPay, onLocal }: {
       <section className="ag-pay-box" data-pay-view="confirming" aria-live="polite">
         <p className="ag-loading" role="status"><span className="ag-spinner" aria-hidden="true" />Estamos confirmando tu pago…</p>
         <p className="ag-muted">{inProcess
-          ? `Mercado Pago está revisando tu pago. Te avisaremos por correo apenas se resuelva; la hora queda reservada${until ? ` hasta las ${until}` : ''}.`
+          ? `${name} está revisando tu pago. Te avisaremos por correo apenas se resuelva; la hora queda reservada${until ? ` hasta las ${until}` : ''}.`
           : 'Puede tardar unos segundos. No hace falta que pagues de nuevo.'}</p>
+      </section>
+    );
+  }
+  // SPEC-70: volvió de Fintoc por success_url y el server aún no confirma tras 60 s: no se ofrece pagar de nuevo.
+  if (view === 'confirming_slow') {
+    return (
+      <section className="ag-pay-box" data-pay-view="confirming_slow" aria-live="polite">
+        <p className="ag-loading" role="status">Estamos confirmando tu pago…</p>
+        <p className="ag-muted">{name} está tardando más de lo normal en confirmarlo. No pagues de nuevo: te avisaremos por correo apenas se confirme{until ? `; la hora queda reservada hasta las ${until}` : ''}.</p>
       </section>
     );
   }
@@ -254,13 +270,22 @@ function PayBox({ appt, view, busy, canPay, canLocal, onPay, onLocal }: {
     return (
       <section className="ag-pay-box ag-pay-box--ok" data-pay-view="paid">
         <h2 className="ag-h3">Pago aprobado · Pagado en línea</h2>
-        <p>{appt.status === 'pendiente' ? `Pagaste ${total}. Ahora falta que ${appt.professional.name} confirme tu cita; te avisamos por correo.` : `Pagaste ${total} con Mercado Pago.`}</p>
+        <p>{appt.status === 'pendiente' ? `Pagaste ${total}. Ahora falta que ${appt.professional.name} confirme tu cita; te avisamos por correo.` : `Pagaste ${total} con ${name}.`}</p>
+        {provider === 'fintoc' && <p className="ag-muted" data-paid-with="fintoc">{paidWith(appt.payment)}{boletaLine(appt.payment) ? ` · ${boletaLine(appt.payment)}` : ''}</p>}
       </section>
     );
   }
-  if (view === 'refund_pending') return <section className="ag-pay-box" data-pay-view="refund_pending"><h2 className="ag-h3">Te devolveremos {total}</h2><p>Como la cita no se hará, WS Style va a reembolsar tu pago completo en Mercado Pago. Te avisamos por correo.</p></section>;
+  if (view === 'refund_pending') return <section className="ag-pay-box" data-pay-view="refund_pending"><h2 className="ag-h3">Te devolveremos {total}</h2><p>Como la cita no se hará, WS Style va a reembolsar tu pago completo en {name}. Te avisamos por correo.</p></section>;
+  if (view === 'refund_in_progress') {
+    return (
+      <section className="ag-pay-box" data-pay-view="refund_in_progress">
+        <h2 className="ag-h3">Reembolso en curso…</h2>
+        <p>Pedimos la devolución de {total} a {name}. {provider === 'fintoc' ? 'Fintoc puede reintentarla hasta por 5 días hábiles. ' : ''}Te avisamos por correo apenas se complete.</p>
+      </section>
+    );
+  }
   if (view === 'refunded') return <section className="ag-pay-box ag-pay-box--ok" data-pay-view="refunded"><h2 className="ag-h3">Te devolvimos {total}</h2><p>El reembolso se hizo en el mismo medio de pago. Según tu banco, puede tardar unos días en verse.</p></section>;
-  if (view === 'chargeback') return <section className="ag-pay-box" data-pay-view="chargeback"><p>Este pago tiene un reclamo en curso en Mercado Pago. Escríbenos por WhatsApp si necesitas ayuda.</p></section>;
+  if (view === 'chargeback') return <section className="ag-pay-box" data-pay-view="chargeback"><p>Este pago tiene un reclamo en curso en {name}. Escríbenos por WhatsApp si necesitas ayuda.</p></section>;
   if (view === 'expired') {
     return (
       <section className="ag-pay-box" data-pay-view="expired">
@@ -272,6 +297,9 @@ function PayBox({ appt, view, busy, canPay, canLocal, onPay, onLocal }: {
   }
   return null;
 }
+
+// A quién se intentó abrir (para el error): el proveedor si ya se conoce, si no un texto neutro.
+const openTarget = (p?: string | null) => (p ? providerName(p) : 'el pago');
 
 // "Proponer otra hora": el mismo calendario del paso 2, con días sin cupo deshabilitados (los bloques de esta misma
 // cita no cuentan como ocupados).

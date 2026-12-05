@@ -292,6 +292,26 @@ export const DEPOSIT_STATUSES = ['por_pagar', 'en_revision', 'confirmada', 'rech
 /* Señas que aún pueden cambiar: su referencia tiene que ser única entre ellas (RN-03). */
 export const DEPOSIT_OPEN = ['por_pagar', 'en_revision'];
 
+/* SPEC-70 RN-07: registro del reparto de un pago con Fintoc Split (se congela al aprobar). */
+const SPLIT_SCHEMA = new Schema(
+  {
+    provider: String,
+    mode: String,
+    checkoutSessionId: String,
+    paymentIntentId: String,
+    paymentType: String,
+    platformEntityId: String,
+    platformReceiver: String,
+    rootEntityId: String,
+    percent: Number,
+    platformCLP: Number,
+    sellerCLP: Number,
+    fintocFeeCLP: { type: Number, default: null },
+    reversedAt: Date,
+  },
+  { _id: false }
+);
+
 const AppointmentSchema = new Schema(
   {
     businessId: { type: ObjectId, required: true },
@@ -350,7 +370,7 @@ const AppointmentSchema = new Schema(
       lastError: String,
       /* CB-08: pagos aprobados de más (dos pestañas) → a reembolsar. */
       duplicates: {
-        type: [{ _id: false, mpPaymentId: String, amountCLP: Number, status: String, refundError: String, refundInFlight: Boolean, refundedAt: Date, paidAt: Date, mpFeeCLP: Number, mpNetCLP: Number, taxModel: String, taxDoc: { kind: String, number: String, provider: String, at: Date } }],
+        type: [{ _id: false, provider: String, mpPaymentId: String, amountCLP: Number, status: String, refundError: String, refundInFlight: Boolean, refundId: String, refundFailures: Number, paymentType: String, refundedAt: Date, paidAt: Date, mpFeeCLP: Number, mpNetCLP: Number, taxModel: String, taxDoc: { kind: String, number: String, provider: String, at: Date } }],
         default: undefined,
       },
       /* SPEC-37: comisión y neto recibido de Mercado Pago (del API, no del webhook), contracargo,
@@ -363,7 +383,18 @@ const AppointmentSchema = new Schema(
       chargebackAt: Date,
       localMethod: { type: String, enum: ['efectivo', 'transferencia', 'tarjeta'] },
       taxModel: String,
-      taxDoc: { kind: { type: String, enum: ['voucher_mp', 'boleta_sii'] }, number: String, provider: String, at: Date, byUserId: ObjectId },
+      taxDoc: { kind: { type: String, enum: ['voucher_mp', 'boleta_sii'] }, number: String, provider: String, at: Date, byUserId: ObjectId, taxRecordId: ObjectId },
+      /* SPEC-70: proveedor del pago en línea ('fintoc' | 'mercadopago'; ausente = Mercado Pago, pagos
+         de SPEC-35). Con Fintoc, `mpPaymentId` guarda el id del Payment Intent (pi_…) y `preferenceId`
+         no se usa. Estado nuevo 'reembolso_en_curso' (reembolso pedido a Fintoc, sin confirmar). */
+      provider: String,
+      fintoc: { checkoutSessionId: String, sentSplit: Schema.Types.Mixed, refundId: String, refundStatus: String, refundAttempts: Number },
+      /* RN-07: reparto real congelado al aprobar. Un cambio posterior de receptor o porcentaje no lo reescribe. */
+      split: { type: SPLIT_SCHEMA, default: undefined },
+      /* RN-09: disputa (contracargo de tarjeta) informada por Fintoc. */
+      dispute: { status: String, deadline: Date, updatedAt: Date },
+      /* RN-19: folio de la boleta manual emitida (desnormalizado desde TaxRecord para "Mis citas"). */
+      receipt: { boletaFolio: String },
     },
     /* SPEC-56: seña por transferencia. Monto y plazo congelados al reservar. El comprobante vive
        en el almacenamiento de objetos (lib/receipts.js): acá solo sus metadatos. */
@@ -527,6 +558,18 @@ const PlatformSettingsSchema = new Schema(
     /* Migraciones de defaults ya aplicadas (RN-09 de SPEC-38): idempotencia. */
     appliedDefaults: [String],
     defaultsAppliedAt: Date,
+    /* SPEC-70: estado del cobro con Fintoc (sin secretos ni datos bancarios: viven en Fintoc).
+       `splitUnavailableAt`/`splitError` = latch de RN-03 (split_not_available y errores de split);
+       `recipients` = caché del estado de los receptores; `alertedKeys` = alertas ya enviadas (una por evento). */
+    fintoc: {
+      splitUnavailableAt: Date,
+      splitError: String,
+      lastSplitCheckAt: Date,
+      recipients: Schema.Types.Mixed,
+      alertedKeys: [String],
+    },
+    /* SPEC-70 RN-18: último día (hora de Chile) en que salió el aviso agrupado de boletas atrasadas. */
+    taxReminderDay: String,
   },
   { timestamps: true }
 );
@@ -699,7 +742,11 @@ const GiftCardSchema = new Schema(
       localMethod: { type: String, enum: ['efectivo', 'transferencia', 'tarjeta'] },
       collectedAt: Date,
       taxModel: String,
-      taxDoc: { kind: { type: String, enum: ['voucher_mp', 'boleta_sii'] }, number: String, provider: String, at: Date },
+      taxDoc: { kind: { type: String, enum: ['voucher_mp', 'boleta_sii'] }, number: String, provider: String, at: Date, taxRecordId: Schema.Types.ObjectId },
+      /* SPEC-70: igual que en la cita (provider ausente = Mercado Pago; mpPaymentId = pi_… con Fintoc). */
+      provider: String,
+      fintoc: { checkoutSessionId: String, sentSplit: Schema.Types.Mixed, refundId: String, refundStatus: String, refundAttempts: Number },
+      split: { type: SPLIT_SCHEMA, default: undefined },
     },
     /* RN-08: reembolsada después de usarse → bloqueada (no se canjea) y alerta al admin. */
     blocked: Boolean,
@@ -779,6 +826,41 @@ ReviewSchema.index({ businessId: 1, status: 1, createdAt: -1 });
 ReviewSchema.index({ userId: 1 });
 export const Review = model('Review', ReviewSchema);
 
+/* SPEC-70 RN-14..RN-18: UN respaldo tributario por cobro (cobro en línea aprobado, seña confirmada,
+   cobro en el local, venta de gift card) y sus notas de crédito (docType 61). Fase 1: `source: 'manual'`
+   (la super admin emite en el SII y marca [Boleta emitida]); fase 2 usará `source: 'api'` con el mismo
+   registro. El índice único (negocio, cobro, tipo de documento) es la idempotencia. */
+export const TAX_RECORD_STATUSES = ['respaldado', 'por_emitir', 'emitida', 'no_corresponde'];
+const TaxRecordSchema = new Schema(
+  {
+    businessId: { type: ObjectId, required: true },
+    sourceKind: { type: String, enum: ['online', 'deposit', 'local', 'giftcard'], required: true },
+    sourceKey: { type: String, required: true },
+    appointmentId: ObjectId,
+    giftCardId: ObjectId,
+    docType: { type: Number, enum: [39, 61], default: 39 },
+    kind: { type: String, enum: ['voucher', 'boleta'], required: true },
+    source: { type: String, default: 'manual' },
+    provider: String,
+    status: { type: String, enum: TAX_RECORD_STATUSES, required: true },
+    folio: String,
+    refFolio: String,
+    amountCLP: { type: Number, required: true },
+    method: String,
+    paymentId: String,
+    customer: { name: String, rutMasked: String, email: String },
+    detail: String,
+    chargedAt: { type: Date, required: true },
+    issuedAt: Date,
+    markedAt: Date,
+    issuedByUserId: ObjectId,
+  },
+  { timestamps: true }
+);
+TaxRecordSchema.index({ businessId: 1, sourceKey: 1, docType: 1 }, { unique: true, name: 'un_respaldo_por_cobro' });
+TaxRecordSchema.index({ businessId: 1, status: 1, chargedAt: 1 });
+export const TaxRecord = model('TaxRecord', TaxRecordSchema);
+
 export const ALL_MODELS = [
   Business,
   Professional,
@@ -805,6 +887,7 @@ export const ALL_MODELS = [
   GiftCard,
   WaitlistEntry,
   Review,
+  TaxRecord,
   /* SPEC-57: puntos y canjes (models/loyalty.js). */
   ...LOYALTY_MODELS,
 ];

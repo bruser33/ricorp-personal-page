@@ -15,7 +15,13 @@ export interface AdminAppointment extends Omit<Appointment, 'customer' | 'pricin
   payment: {
     method: string; status: string; holdUntil?: string; mpPaymentId?: string | null; refundError?: string | null; refundInFlight?: boolean;
     localMethod?: string; backing?: { kind: 'voucher_mp' | 'boleta_sii'; label: string; number: string | null };
-    duplicates?: { mpPaymentId: string; amountCLP: number; status: string; refundError: string | null }[];
+    // SPEC-70: un duplicado de Fintoc trae su medio de pago y si su reembolso necesita la cuenta del cliente.
+    duplicates?: { mpPaymentId: string; amountCLP: number; status: string; refundError: string | null; provider?: 'fintoc'; paymentType?: string | null; refundNeedsAccount?: boolean }[];
+    // SPEC-70: proveedor (ausente = Mercado Pago), N° de operación de Fintoc, folio de la boleta manual y, en pagos con
+    // Botón BancoEstado, que el reembolso necesita la cuenta del cliente (CB-06).
+    provider?: 'fintoc' | 'mercadopago'; operationId?: string; boletaFolio?: string | null; refundNeedsAccount?: boolean;
+    // SPEC-70: bancos (institution_id de Fintoc) para el formulario de la cuenta; viene en todo pago Fintoc.
+    bankInstitutions?: { id: string; name: string }[];
   };
   canRefund?: boolean;
   history: { at: string; from: string | null; to: string; by: string; reason?: string }[];
@@ -36,7 +42,9 @@ export interface AdminAgenda {
 export interface Alert { kind: string; professionalId: string; name: string; count: number; message: string }
 export interface Overview {
   today: string;
-  cards: { pendingBarbers: number; today: number; pendingConfirm: number; refundsPending: number; monthRevenueCLP: number; depositsToReview?: number; depositsToRefund?: number; reviewsLast7d?: number };
+  cards: { pendingBarbers: number; today: number; pendingConfirm: number; refundsPending: number; monthRevenueCLP: number; depositsToReview?: number; depositsToRefund?: number; reviewsLast7d?: number; boletasPorEmitir?: number };
+  // SPEC-70: boletas (y notas de crédito) por emitir. Se acepta en cards o en la raíz.
+  boletasPorEmitir?: number;
   alerts: Alert[];
   unread: number;
   user: User;
@@ -153,6 +161,9 @@ export interface DepositRow {
   rejectReason: string | null; checklist: { amountCLP: number; reference: string; accountLast4: string; bank: string }; started: boolean;
 }
 export type DepositView = 'review' | 'refund' | 'all';
+// SPEC-70 CB-06: cuenta de destino del reembolso de un pago con Botón BancoEstado (solo viaja en la petición).
+// Forma del contrato del server: holderId = RUT, institutionId = banco en Fintoc, accountType checking_account | sight_account.
+export interface RefundBankAccount { holderId: string; institutionId: string; accountType: '' | 'checking_account' | 'sight_account'; accountNumber: string }
 // SPEC-60
 export interface GiftCardRow {
   id: string; code: string; from: string; to: string; kind: 'monto' | 'servicio'; service: { id: string; name: string } | null;
@@ -197,7 +208,9 @@ export const admin = {
   // SPEC-37: con la forma de pago y, si ya se emitió, el N° de boleta SII.
   collect: (aid: string, body: { method?: string; boletaNumber?: string } = {}) => send<AdminAppointment>(`/api/admin/appointments/${id(aid)}/collect`, 'POST', body),
   // SPEC-35 RN-09: reembolso total en Mercado Pago (paymentId = un pago duplicado; sin él, el pago de la cita).
-  refund: (aid: string, paymentId?: string) => send<AdminAppointment>(`/api/admin/appointments/${id(aid)}/refund`, 'POST', paymentId ? { paymentId } : {}),
+  // SPEC-70 CB-06: con Botón BancoEstado va la cuenta del cliente (el server la usa y no la guarda).
+  refund: (aid: string, paymentId?: string, bankAccount?: RefundBankAccount) =>
+    send<AdminAppointment>(`/api/admin/appointments/${id(aid)}/refund`, 'POST', { ...(paymentId ? { paymentId } : {}), ...(bankAccount ? { bankAccount } : {}) }),
   reassignOptions: (aid: string) => api<{ options: { id: string; name: string }[] }>(`/api/admin/appointments/${id(aid)}/reassign-options`),
   reassign: (aid: string, professionalId: string) => send<AdminAppointment>(`/api/admin/appointments/${id(aid)}/reassign`, 'POST', { professionalId }),
   createAppointment: (body: Record<string, unknown>) => send<AdminAppointment>('/api/admin/appointments', 'POST', body),

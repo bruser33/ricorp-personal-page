@@ -4,11 +4,13 @@ import { BoletaForm } from '../../agenda/components/CollectFields';
 import { Notice } from '../../agenda/components/ui';
 import { clp, dayMonthTime } from '../../agenda/util';
 import Sheet from '../../pro/components/Sheet';
-import { BACKING_LABEL, BACKING_TONE, METHOD_FILTERS, payments, STATUS_FILTERS, STATUS_TONE, type PaymentRow, type PaymentsList } from '../../payments';
+import { BACKING_LABEL, BACKING_TONE, boletaSiiLabel, gatewayLabel, METHOD_FILTERS, payments, STATUS_FILTERS, STATUS_TONE, type PaymentRow, type PaymentsList } from '../../payments';
 import { admin } from '../api';
 import { Loaded, Pill } from '../components/common';
 import TaxNotice from '../components/TaxNotice';
 import DepositsReview from '../components/DepositsReview';
+import BoletasPage from './BoletasPage';
+import type { BoletaCounts } from '../../payments';
 import { useLoad, useToday } from '../hooks';
 import { monthLabel, monthOf, shiftMonth } from '../util';
 
@@ -17,17 +19,22 @@ const shortDate = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}`;
 // Pagos (SPEC-37): todos los pagos de las citas con su respaldo tributario. Filtros por fecha, barbero, método,
 // estado y "sin respaldo"; totales del período arriba; detalle con "registrar N° de boleta" para los cobros del local.
 // SPEC-56: pestaña "Pagos por confirmar" (señas por transferencia). /wstyle/admin/pagos/?vista=senas abre directo ahí.
-export default function PaymentsPage({ onDepositCounts }: { onDepositCounts?: (c: { review: number; refund: number }) => void } = {}) {
+// SPEC-70: pestaña "Boletas por emitir" (?vista=boletas), con su contador.
+type PayTab = 'pagos' | 'senas' | 'boletas';
+export default function PaymentsPage({ onDepositCounts, onBoletaCounts, boletasDue = 0 }: {
+  onDepositCounts?: (c: { review: number; refund: number }) => void; onBoletaCounts?: (c: BoletaCounts) => void; boletasDue?: number;
+} = {}) {
   const init = useMemo(() => new URLSearchParams(location.search), []);
-  const [tab, setTab] = useState<'pagos' | 'senas'>(() => (init.get('vista') === 'senas' ? 'senas' : 'pagos'));
+  const [tab, setTab] = useState<PayTab>(() => { const v = init.get('vista'); return v === 'senas' || v === 'boletas' ? v : 'pagos'; });
   return (
     <>
       <h1 className="ag-h1">Pagos</h1>
       <div className="adm-tabs" role="tablist" aria-label="Pagos">
         <button type="button" role="tab" aria-selected={tab === 'pagos'} className={`ag-chip${tab === 'pagos' ? ' is-selected' : ''}`} onClick={() => setTab('pagos')}>Movimientos</button>
         <button type="button" role="tab" aria-selected={tab === 'senas'} className={`ag-chip${tab === 'senas' ? ' is-selected' : ''}`} onClick={() => setTab('senas')} data-tab="senas">Pagos por confirmar</button>
+        <button type="button" role="tab" aria-selected={tab === 'boletas'} className={`ag-chip${tab === 'boletas' ? ' is-selected' : ''}`} onClick={() => setTab('boletas')} data-tab="boletas">Boletas por emitir{boletasDue > 0 ? ` (${boletasDue})` : ''}</button>
       </div>
-      {tab === 'pagos' ? <Movements init={init} /> : <DepositsReview onCounts={onDepositCounts} />}
+      {tab === 'pagos' ? <Movements init={init} /> : tab === 'senas' ? <DepositsReview onCounts={onDepositCounts} /> : <BoletasPage onCounts={onBoletaCounts} />}
     </>
   );
 }
@@ -94,10 +101,10 @@ function PaymentsView({ d, onOpen }: { d: PaymentsList; onOpen: (p: PaymentRow) 
         <ul className="adm-cards pay-cards" data-totals="">
           <li><div className="adm-card adm-card--wide"><span className="adm-card__n" data-kpi="approved">{clp.format(t.approvedCLP)}</span><span className="adm-card__l">Ventas aprobadas ({t.approvedCount})</span>
             <span className="adm-card__split">Reembolsos {clp.format(t.refundsCLP)} · Ventas netas {clp.format(t.netSalesCLP)}</span></div></li>
-          <li><div className="adm-card"><span className="adm-card__n">{clp.format(t.mpFeesCLP)}</span><span className="adm-card__l">Comisiones MP</span><span className="adm-card__split">Neto recibido {clp.format(t.mpNetReceivedCLP)}</span></div></li>
+          <li><div className="adm-card"><span className="adm-card__n">{clp.format(t.mpFeesCLP)}</span><span className="adm-card__l">Comisiones de pago</span><span className="adm-card__split">Neto recibido {clp.format(t.mpNetReceivedCLP)}</span></div></li>
           <li><div className={`adm-card${t.unbacked.count ? ' pay-card--warn' : ''}`}><span className="adm-card__n" data-kpi="unbacked">{t.unbacked.count}</span><span className="adm-card__l">Sin respaldo</span><span className="adm-card__split">{clp.format(t.unbacked.totalCLP)}</span></div></li>
           <li><div className="adm-card"><span className="adm-card__n">{t.porCobrar.count}</span><span className="adm-card__l">Por cobrar</span><span className="adm-card__split">{clp.format(t.porCobrar.totalCLP)}</span></div></li>
-          <li><div className="adm-card"><span className="adm-card__n">{clp.format(t.byBacking.voucher_mp)}</span><span className="adm-card__l">Voucher MP</span><span className="adm-card__split">Boleta SII {clp.format(t.byBacking.boleta_sii)}</span></div></li>
+          <li><div className="adm-card"><span className="adm-card__n">{clp.format((t.byBacking.voucher_mp ?? 0) + (t.byBacking.voucher_fintoc ?? 0))}</span><span className="adm-card__l">Vouchers (valen como boleta)</span><span className="adm-card__split">Boleta SII {clp.format(t.byBacking.boleta_sii)} · Por emitir {clp.format(t.byBacking.por_emitir ?? 0)}</span></div></li>
         </ul>
       )}
       {d.items.length === 0 ? <div className="pro-empty"><p>No hay pagos con estos filtros.</p></div> : (
@@ -158,7 +165,7 @@ export function PaymentSheet({ row, onClose, onChanged }: { row: PaymentRow; onC
           <dt>Cliente</dt><dd>{p.customer.name}{p.customer.email ? ` · ${p.customer.email}` : ''}</dd>
           <dt>Cita</dt><dd>{p.service.name} con {p.professional.name} · {dayMonthTime(p.appointment.startsAt)}</dd>
           <dt>Método</dt><dd>{p.methodLabel}</dd>
-          {p.mp && <><dt>Pago MP</dt><dd data-mp-id={p.mp.paymentId}>N° {p.mp.paymentId}{p.mp.status ? ` · ${p.mp.status}` : ''}{p.mp.paymentType ? ` · ${p.mp.paymentType}` : ''}</dd></>}
+          {p.mp && <><dt>{p.method === 'fintoc' || p.methodLabel?.includes('Fintoc') ? 'Operación Fintoc' : 'Pago MP'}</dt><dd data-mp-id={p.mp.paymentId}>N° {p.mp.paymentId}{p.mp.status ? ` · ${p.mp.status}` : ''}{p.mp.paymentType ? ` · ${p.mp.paymentType}` : ''}</dd></>}
           <dt>Detalle</dt>
           <dd>
             <ul className="pay-lines">
@@ -167,14 +174,16 @@ export function PaymentSheet({ row, onClose, onChanged }: { row: PaymentRow; onC
             </ul>
           </dd>
           {p.mp && p.mp.feeCLP !== undefined && <>
-            <dt>Comisión MP</dt><dd className="pay-num" data-fee={p.mp.feeCLP}>{clp.format(p.mp.feeCLP)}</dd>
+            <dt>Comisión {gatewayLabel(p.gateway ?? (p.method === 'fintoc' ? 'fintoc' : 'mercadopago'))}</dt><dd className="pay-num" data-fee={p.mp.feeCLP}>{clp.format(p.mp.feeCLP)}</dd>
             <dt>Neto recibido</dt><dd className="pay-num" data-net={p.mp.netReceivedCLP}>{clp.format(p.mp.netReceivedCLP ?? 0)}</dd>
           </>}
           <dt>Neto / IVA</dt><dd>{clp.format(p.tax.netCLP)} + IVA {clp.format(p.tax.ivaCLP)}{p.tax.estimated ? ' (estimado)' : ''}</dd>
           <dt>Respaldo</dt>
           <dd data-backing={p.backing ?? ''}>
             {p.backing === 'voucher_mp' ? `Voucher de Mercado Pago N° ${p.mp?.paymentId ?? ''} (vale como boleta)`
-              : p.backing === 'boleta_sii' ? `Boleta SII N° ${p.boletaNumber}`
+              : p.backing === 'voucher_fintoc' ? `Comprobante de Fintoc N° ${p.mp?.paymentId ?? ''} (vale como boleta)`
+              : p.backing === 'por_emitir' ? 'Boleta por emitir: emítela en el SII y márcala en Pagos → Boletas por emitir'
+              : p.backing === 'boleta_sii' ? boletaSiiLabel(p.boletaNumber)
               : p.backing === 'sin_respaldo' && p.kind === 'deposit' ? 'Se respalda con la boleta de la venta completa (regístrala al cobrar el resto)'
               : p.backing === 'sin_respaldo' ? 'Sin respaldo: falta registrar la boleta'
               : 'No aplica (el pago no está aprobado)'}

@@ -136,7 +136,7 @@ export interface Catalog {
     // SPEC-34: horario en el formato de site.json, contacto y formas de pago habilitadas por el admin.
     hoursRows?: { days: string; dayCodes: string; opens: string | null; closes: string | null }[];
     contact?: { whatsapp: string | null; phone: string | null; address?: { street?: string; city?: string; region?: string } };
-    payments?: { online: boolean; local: boolean };
+    payments?: { online: boolean; local: boolean; provider?: 'fintoc' | 'mercadopago' | 'none' };
     // SPEC-56: si el local pide seña (sin datos bancarios: esos solo van en la cita del cliente).
     deposit?: DepositConfig;
     // SPEC-38: tasas vigentes de la tarifa de servicio (el resumen usa la misma fórmula que el server).
@@ -169,6 +169,9 @@ export type Action = 'cancel' | 'accept' | 'counter' | 'confirm' | 'propose' | '
 export interface Payment {
   method: string; status: string; holdUntil?: string; paidAt?: string; refundedAt?: string; collectedAt?: string;
   localMethod?: string; backing?: { kind: 'voucher_mp' | 'boleta_sii'; label: string; number: string | null };
+  // SPEC-70: proveedor del pago en línea (ausente = Mercado Pago, pagos anteriores), N° de operación de Fintoc (pi_…)
+  // y folio de la boleta manual si ya se emitió. status suma 'reembolso_en_curso'.
+  provider?: 'fintoc' | 'mercadopago'; operationId?: string; boletaFolio?: string | null;
 }
 // SPEC-56: seña por transferencia. `bank` solo llega al dueño de la cita con la seña pendiente; el barbero no ve
 // la referencia ni el comprobante.
@@ -216,16 +219,17 @@ export interface ReviewEligibility {
 }
 
 // ─── SPEC-60: gift cards
-export interface GiftCardsPublic { online: boolean; quickAmounts?: number[]; minCLP?: number; maxCLP?: number; maxMessage?: number }
+// SPEC-70: provider (opcional) = con qué se paga la venta en línea; si no viene, los textos quedan neutros.
+export interface GiftCardsPublic { online: boolean; quickAmounts?: number[]; minCLP?: number; maxCLP?: number; maxMessage?: number; provider?: 'fintoc' | 'mercadopago' }
 export interface GiftCardView {
   code: string; kind: 'monto' | 'servicio'; amountCLP: number; balanceCLP: number; service: { name: string } | null;
   from: string; to: string; message: string; expiresAt: string | null; status: string; statusLabel: string; url: string;
 }
 export interface GiftPurchaseInput { kind: 'monto' | 'servicio'; amountCLP?: number; serviceId?: string; from: string; to: string; message: string; email: string }
 export const giftCards = {
-  purchase: (body: GiftPurchaseInput) => api<{ id: string; initPoint: string; preferenceId: string; pricing: { totalCLP: number } }>('/api/wstyle/gift-cards', { method: 'POST', body }),
-  status: (id: string) => api<{ id: string; status: string; statusLabel: string; url: string | null; token: string | null; discarded: boolean }>(`/api/wstyle/gift-cards/${encodeURIComponent(id)}`),
-  retry: (id: string) => api<{ initPoint: string }>(`/api/wstyle/gift-cards/${encodeURIComponent(id)}/checkout`, { method: 'POST', body: {} }),
+  purchase: (body: GiftPurchaseInput) => api<{ id: string; initPoint: string; preferenceId?: string; provider?: 'fintoc' | 'mercadopago'; pricing: { totalCLP: number } }>('/api/wstyle/gift-cards', { method: 'POST', body }),
+  status: (id: string) => api<{ id: string; status: string; statusLabel: string; url: string | null; token: string | null; discarded: boolean; provider?: 'fintoc' | 'mercadopago' }>(`/api/wstyle/gift-cards/${encodeURIComponent(id)}`),
+  retry: (id: string) => api<{ initPoint: string; provider?: 'fintoc' | 'mercadopago' }>(`/api/wstyle/gift-cards/${encodeURIComponent(id)}/checkout`, { method: 'POST', body: {} }),
   card: (t: string) => api<GiftCardView>(`/api/wstyle/gift-cards/card?t=${encodeURIComponent(t)}`),
   check: (code: string) => api<GiftCardInfo>('/api/wstyle/gift-cards/check', { method: 'POST', body: { code } }),
 };
@@ -294,7 +298,8 @@ export const agenda = {
   // SPEC-52: reseñas del cliente.
   reviewEligibility: (cita: string) => api<ReviewEligibility>(`/api/wstyle/reviews/eligibility?cita=${encodeURIComponent(cita)}`),
   createReview: (body: { appointmentId: string; rating: number; comment: string }) => api<{ ok: boolean; review: { id: string; rating: number } }>('/api/wstyle/reviews', { method: 'POST', body }),
-  checkout: (id: string) => api<{ initPoint: string; preferenceId: string; holdUntil: string }>(`/api/wstyle/appointments/${encodeURIComponent(id)}/checkout`, { method: 'POST', body: {} }),
+  // SPEC-70: con Fintoc, initPoint = redirect_url de la Checkout Session y no hay preferenceId.
+  checkout: (id: string) => api<{ initPoint: string; preferenceId?: string; holdUntil: string; provider?: 'fintoc' | 'mercadopago' }>(`/api/wstyle/appointments/${encodeURIComponent(id)}/checkout`, { method: 'POST', body: {} }),
   // SPEC-54: lista de espera del cliente.
   joinWaitlist: (body: { date: string; serviceId: string; professionalId: string; pref: WaitPref }) =>
     api<{ entry: WaitlistEntry }>('/api/wstyle/waitlist', { method: 'POST', body }),

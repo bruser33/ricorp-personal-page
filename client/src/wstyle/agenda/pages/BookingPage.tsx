@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { onlineOptionMeta, openingLabel } from '../../payments';
 import { groupByCategory } from '../../content';
 import { agenda, API_BASE, ApiError, auth, giftCards, WAKING_TEXT, type Appointment, type Catalog, type DepositPreview, type Quote, type Slot, type User } from '../api';
 import { DepositNotice } from '../components/DepositBox';
@@ -581,7 +582,7 @@ export default function BookingPage({ ctx }: { ctx: AgendaCtx }) {
                     {payments.online && (
                       <label className={`ag-option ag-radio${pay === 'online' ? ' is-selected' : ''}`}>
                         <input type="radio" name="pay" value="online" checked={pay === 'online'} onChange={() => setPayPick('online')} />
-                        <span><span className="ag-option__name">Pagar en línea</span><span className="ag-option__meta">Con Mercado Pago (tarjeta de crédito, débito o prepago). Te guardamos la hora 15 minutos mientras pagas.</span></span>
+                        <span><span className="ag-option__name">Pagar en línea</span><span className="ag-option__meta">{onlineOptionMeta(payments.provider)}</span></span>
                       </label>
                     )}
                   </fieldset>
@@ -614,7 +615,7 @@ export default function BookingPage({ ctx }: { ctx: AgendaCtx }) {
                   <div className="ag-actions">
                     <button type="button" className="btn btn--ghost" onClick={() => setStep(3)}>Volver</button>
                     <button className="btn btn--primary" disabled={busy || redirecting || giftBusy || Boolean(needsDeposit && depositInfo?.tooSoon)} aria-busy={busy || redirecting} data-pay={covered ? 'giftcard' : pay}>
-                      {redirecting ? (needsDeposit ? 'Abriendo tu cita…' : 'Abriendo Mercado Pago…') : busy ? 'Agendando…' : covered ? 'Confirmar reserva' : pay === 'online' ? `Ir a pagar ${clp.format(due)}` : 'Agendar cita'}
+                      {redirecting ? (needsDeposit ? 'Abriendo tu cita…' : openingLabel(payments.provider)) : busy ? 'Agendando…' : covered ? 'Confirmar reserva' : pay === 'online' ? `Ir a pagar ${clp.format(due)}` : 'Agendar cita'}
                     </button>
                   </div>
                 </form>

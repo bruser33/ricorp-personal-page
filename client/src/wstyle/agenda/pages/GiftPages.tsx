@@ -10,6 +10,8 @@ import { clp, fieldMessage } from '../util';
 import GiftCardArt from '../../gift/GiftCardArt';
 import { shareText, waShareUrl, type CardData } from '../../gift/card';
 import { cardPng } from '../../gift/drawCard';
+import { openingLabel, providerName } from '../../payments';
+import { giftReturnMode } from '../pay';
 
 const MAX_NAME = 40;
 const MAX_MESSAGE = 140;
@@ -20,6 +22,7 @@ const OFFLINE = 'Por ahora las gift cards se venden en el local';
 
 // /wstyle/regalar/ (SPEC-60): "Regala WS Style". Requiere sesión (como la reserva). Paga con Mercado Pago; al volver
 // (?gc=<id>&pago=…) consulta el estado al server (que pregunta a Mercado Pago) y lleva a la tarjeta.
+// SPEC-70: con Fintoc es igual (Checkout Session con split); los textos dicen el proveedor si el server lo informa.
 export function GiftBuyPage({ ctx }: { ctx: AgendaCtx }) {
   const { session, whatsapp, fbReturn } = ctx;
   const user = session.user;
@@ -169,7 +172,7 @@ export function GiftBuyPage({ ctx }: { ctx: AgendaCtx }) {
           )}
           {submitError && <Notice tone="error">{submitError}</Notice>}
           <div className="ag-actions">
-            <button className="btn btn--primary" disabled={busy || !(value > 0)} aria-busy={busy}>{busy ? 'Abriendo Mercado Pago…' : `Pagar ${clp.format(price.totalCLP)}`}</button>
+            <button className="btn btn--primary" disabled={busy || !(value > 0)} aria-busy={busy}>{busy ? openingLabel(catalog?.business.giftCards?.provider) : `Pagar ${clp.format(price.totalCLP)}`}</button>
           </div>
           <p className="ag-fine">La tarjeta vale 12 meses y se usa al reservar en ricorp.cl/wstyle/reservar.</p>
         </form>
@@ -182,34 +185,46 @@ export function GiftBuyPage({ ctx }: { ctx: AgendaCtx }) {
   );
 }
 
-// Vuelta de Mercado Pago: el estado lo decide el server (nunca el ?pago=).
+// Vuelta del checkout (Mercado Pago o Fintoc): el estado lo decide el server (nunca el ?pago=).
 function GiftReturn({ id, result }: { id: string; result: string | null }) {
   const [state, setState] = useState<{ status: string; token: string | null; discarded?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
+  const [provider, setProvider] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     giftCards.status(id).then((s) => {
       if (!alive) return;
       setState(s);
+      if (s.provider) setProvider(s.provider);
       if (s.token) location.replace(`/wstyle/regalo/?t=${encodeURIComponent(s.token)}`);
     }, (e) => alive && setError(e instanceof ApiError && e.status !== 0 ? e.message : 'No pudimos revisar tu pago.'));
     return () => { alive = false; };
   }, [id, tries]);
   useEffect(() => {
-    if (state?.status !== 'pendiente_pago' || tries >= 20 || result === 'failure') return;
+    // cancel/failure: no hay pago que esperar → sin consultas repetidas.
+    if (state?.status !== 'pendiente_pago' || giftReturnMode(result, tries) !== 'waiting') return;
     const t = setTimeout(() => setTries((n) => n + 1), 3000);
     return () => clearTimeout(t);
   }, [state, tries, result]);
   if (error) return <Notice tone="error">{error}</Notice>;
   if (!state || state.token) return <Spinner label="Confirmando tu pago…" />;
+  return <GiftReturnView result={result} status={state.status} tries={tries} discarded={Boolean(state.discarded)} provider={provider}
+    onRetry={async () => location.assign((await giftCards.retry(id)).initPoint)} />;
+}
+
+export function GiftReturnView({ result, status, tries, discarded, provider, onRetry }: {
+  result: string | null; status: string; tries: number; discarded: boolean; provider: string | null; onRetry: () => void;
+}) {
+  const who = provider ? providerName(provider) : null;
+  const mode = giftReturnMode(result, tries);
   return (
-    <div className="ag-card ag-narrow" data-gift-return={state.status}>
-      {result === 'failure' ? <p>El pago no se completó. Puedes intentarlo de nuevo.</p>
-        : tries >= 20 ? <p>Tu pago sigue en proceso. Te llegará la tarjeta al correo apenas Mercado Pago lo confirme.</p>
-        : <Spinner label="Esperando la confirmación de Mercado Pago…" />}
-      {(result === 'failure' || tries >= 20) && !state.discarded && (
-        <button type="button" className="btn btn--primary" onClick={async () => location.assign((await giftCards.retry(id)).initPoint)}>Reintentar el pago</button>
+    <div className="ag-card ag-narrow" data-gift-return={status} data-gift-return-mode={mode}>
+      {mode === 'failed' ? <p>El pago no se completó. No se hizo ningún cobro; puedes intentarlo de nuevo.</p>
+        : mode === 'slow' ? <p>Tu pago sigue en proceso. Te llegará la tarjeta al correo apenas {who ? `${who} lo confirme` : 'se confirme'}.</p>
+        : <Spinner label="Estamos confirmando tu pago…" />}
+      {mode !== 'waiting' && !discarded && (
+        <button type="button" className="btn btn--primary" onClick={onRetry}>Reintentar el pago</button>
       )}
     </div>
   );

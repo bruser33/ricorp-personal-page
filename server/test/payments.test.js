@@ -58,7 +58,7 @@ describe('SPEC-35 pago en línea', () => {
 
   test('AC-01 la preferencia se arma en el server con el total, la referencia, las URLs y el vencimiento', async () => {
     const cat = await t.get('/api/wstyle/catalog');
-    assert.deepEqual(cat.json.business.payments, { online: true, local: true });
+    assert.deepEqual(cat.json.business.payments, { online: true, local: true, provider: 'mercadopago' });
     const { id, client, res } = await t.book();
     assert.equal(res.json.appointment.status, 'pendiente_pago');
     assert.equal(res.json.appointment.payment.method, 'online');
@@ -441,7 +441,7 @@ describe('SPEC-35 sin credenciales (AC-11 / CB-09)', () => {
 
   test('sin MP_ACCESS_TOKEN "Pagar en línea" no se ofrece y el checkout responde 503', async () => {
     const cat = await t.get('/api/wstyle/catalog');
-    assert.deepEqual(cat.json.business.payments, { online: false, local: true });
+    assert.deepEqual({ ...cat.json.business.payments, provider: undefined }, { online: false, local: true, provider: undefined });
     const c = await makeClient({});
     const r = await t.post('/api/wstyle/appointments', { serviceId: 'corte', professionalId: String(t.pro(0)._id), startsAt: at('12:00'), mode: 'shop', acceptPolicies: true, paymentMethod: 'online' }, c.cookie);
     assert.equal(r.status, 400);

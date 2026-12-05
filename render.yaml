@@ -98,3 +98,30 @@ services:
         sync: false
       - key: S3_SECRET_ACCESS_KEY
         sync: false
+      # SPEC-70 · pagos Fintoc con split 90/10 y boletas fase 1 (valores en el dashboard de Render)
+      - key: ONLINE_PAYMENTS_PROVIDER
+        sync: false
+      - key: FINTOC_SECRET_KEY
+        sync: false
+      - key: FINTOC_WEBHOOK_SECRET
+        sync: false
+      - key: FINTOC_ROOT_ENTITY_ID
+        sync: false
+      - key: FINTOC_PLATFORM_ENTITY_ID
+        sync: false
+      - key: PLATFORM_RECEIVER
+        sync: false
+      - key: PLATFORM_SPLIT_PERCENT
+        sync: false
+      - key: FINTOC_AUTO_FEE_DEDUCTION
+        sync: false
+      - key: PLATFORM_ALERT_EMAIL
+        sync: false
+      - key: FINTOC_API_BASE
+        sync: false
+      - key: SII_VOUCHER_MODEL_FROM
+        sync: false
+      - key: FINTOC_CARD_VOUCHER_IS_BOLETA
+        sync: false
+      - key: PLATFORM_FEE_APPLIES_OFFLINE
+        sync: false

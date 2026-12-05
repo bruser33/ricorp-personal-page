@@ -5,6 +5,71 @@ import { handle, HttpError } from '../lib/errors.js';
 import { imageUpload } from '../lib/photos.js';
 import { MAX_STYLES_PER_UPLOAD } from '../domain/styles.js';
 
+/* ─── Contrato API de SPEC-70 fase 1 (Fintoc Split + boletas manuales). CONGELADO: el client
+   (client/src/wstyle/**) se implementa contra esto. Las rutas nuevas son solo del super admin
+   (barbero → 403, sin sesión → 401/403). Montos en CLP enteros; fechas en ISO 8601.
+
+   @typedef {'fintoc'|'mercadopago'|'none'} OnlineProvider
+   @typedef {'operational'|'pending'|'rejected'|'missing'|'unknown'} ReceiverStatus
+     operational = recibe splits · pending = onboarding en revisión (waiting_initialization,
+     in_review…) · rejected = onboarding rechazado o Entity suspendida · missing = sin ID en el
+     entorno · unknown = Fintoc no respondió todavía.
+   @typedef {{ entityId: string|null, status: ReceiverStatus, holderIdMasked: string|null, accountLast4: string|null }} ReceiverInfo
+     entityId enmascarado ("ent_…a1b2"); holderIdMasked = RUT enmascarado ("**.***.523-5").
+     Nunca la cuenta completa ni el RUT completo (RN-12).
+
+   GET  /api/admin/online-payments
+     → { provider: OnlineProvider, mode: 'test'|'live'|null, available: boolean, reason: string|null,
+         splitPercent: number,
+         receivers: { root: ReceiverInfo, platform: ReceiverInfo & { receiver: string } },
+         splitUnavailableAt: string|null, lastSplitCheckAt: string|null }
+     reason (si available=false): 'not_configured' | 'missing_root_entity' | 'missing_platform_entity'
+       | 'invalid_split_percent' | 'root_not_operational' | 'platform_not_operational'
+       | 'split_not_available' | 'entity_not_operational' | 'missing_charge_processing_fee'
+       | 'charge_processing_fee_not_allowed' | 'mercadopago_blocked_in_production' | 'provider_none'
+       | 'status_unknown'. Con provider 'mercadopago' (solo desarrollo) available = MP configurado.
+   POST /api/admin/online-payments/recheck → mismo objeto (re-consulta Fintoc y limpia el latch
+     split_not_available / errores de split si los receptores están operativos).
+
+   @typedef {{ id: string, sourceKind: 'online'|'deposit'|'local'|'giftcard', docType: 39|61,
+     kind: 'voucher'|'boleta', status: 'respaldado'|'por_emitir'|'emitida'|'no_corresponde',
+     amountCLP: number, netCLP: number, vatCLP: number, method: string, chargedAt: string,
+     issuedAt: string|null, folio: string|null, refFolio: string|null,
+     customer: { name: string, rutMasked: string|null, email: string|null }, detail: string,
+     appointmentId: string|null, giftCardId: string|null }} TaxRecordRow
+     netCLP/vatCLP = neto e IVA estimados (neto = round(monto/1,19), IVA = monto − neto).
+     method ∈ 'fintoc_transfer' | 'fintoc_card' | 'mercadopago' | 'deposit_transfer' | 'local_cash'
+       | 'local_transfer' | 'local_card' | 'giftcard_online' | 'giftcard_local'.
+     detail = texto sugerido para el SII ("Corte + barba · WS Style · 12-01-2027").
+   GET  /api/admin/boletas?status=por_emitir|emitida|all&month=YYYY-MM
+     (status por defecto 'por_emitir'; month opcional, por chargedAt en hora de Chile)
+     → { items: TaxRecordRow[], counts: { por_emitir: number, emitida: number, notasCreditoPorEmitir: number } }
+     counts.por_emitir = boletas (docType 39) por emitir; notasCreditoPorEmitir = docType 61 por emitir.
+   POST /api/admin/boletas/:id/issued  body { folio?: string, issuedAt?: ISO (default ahora) }
+     → { item: TaxRecordRow, warning?: 'folio_repetido' }  · 409 'already_issued' si ya estaba emitida.
+   POST /api/admin/boletas/:id/undo → { item: TaxRecordRow }  · 409 'undo_expired' si no se marcó hoy
+     (hora de Chile) · 409 'not_issued' si no estaba emitida.
+
+   GET  /api/admin/rendicion (existente) agrega, sin tocar lo anterior:
+     fase1: { boletas: { voucherCount, voucherCLP, emitidas, emitidasCLP, pendientes, pendientesCLP,
+                         ncEmitidas, ncPendientes, cuadreOk: boolean, diferencias: string[] },
+              platform: { percent, byReceiver: [{ receiver, approvedCLP, refundedCLP, netCLP }], totalCLP },
+              fintocFeesCLP: number,
+              offlineSales: { depositsCLP, localCLP, platformFeePorLiquidarCLP: number|null },
+              byChannel: [{ channel: 'fintoc'|'mercadopago'|'deposit'|'local'|'giftcard', method: string, count, totalCLP }],
+              chargebacks: { count, totalCLP },
+              f29Note: string }
+     /rendicion.csv suma esas cifras en un bloque al final.
+   GET  /api/admin/overview (inicio, existente): cards.boletasPorEmitir: number (docType 39 y 61 por emitir).
+   GET  /api/wstyle/appointments/:id (paymentView, existente) agrega
+     { provider?: 'fintoc'|'mercadopago', operationId?: string, boletaFolio?: string|null };
+     estado de pago nuevo 'reembolso_en_curso' (reembolso pedido a Fintoc, esperando refund.succeeded).
+   POST /api/wstyle/appointments/:id/checkout (existente) → { initPoint, preferenceId?, holdUntil, provider }
+     con Fintoc initPoint = redirect_url de la Checkout Session; 503 'split_unavailable' si RN-03.
+   POST /api/admin/appointments/:id/refund (existente) body opcional { bankAccount?: { holderId,
+     institutionId, accountType: 'checking_account'|'sight_account', accountNumber } }: solo pagos con
+     Botón BancoEstado (CB-06), no se guarda. Con Fintoc el pago queda 'reembolso_en_curso'. */
+
 export function createAdminRouter({ admin, logger, giftCards = null, styles = null }) {
   const r = express.Router();
   const h = (fn) => handle(fn, logger);
@@ -29,6 +94,13 @@ export function createAdminRouter({ admin, logger, giftCards = null, styles = nu
     res.set('Content-Disposition', `attachment; filename="rendicion-wstyle-${month}.csv"`);
     res.send(csv);
   }));
+
+  /* SPEC-70: cobros en línea con Fintoc y boletas por emitir (contrato arriba). Solo el super admin. */
+  r.get('/online-payments', payGuard, h(async (req, res) => res.json(await admin.onlinePaymentsInfo(u(req)))));
+  r.post('/online-payments/recheck', payGuard, h(async (req, res) => res.json(await admin.onlinePaymentsInfo(u(req), { recheck: true }))));
+  r.get('/boletas', payGuard, h(async (req, res) => res.json(await admin.boletas(u(req), req.query))));
+  r.post('/boletas/:id/issued', payGuard, h(async (req, res) => res.json(await admin.markBoletaIssued(u(req), req.params.id, req.body || {}))));
+  r.post('/boletas/:id/undo', payGuard, h(async (req, res) => res.json(await admin.undoBoleta(u(req), req.params.id))));
 
   /* Todo lo demás exige superadmin ANTES de leer nada (401 sin sesión, 403 otro rol). */
   r.use(h(async (req, _res, next) => {

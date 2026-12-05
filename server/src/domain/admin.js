@@ -35,6 +35,7 @@ import { categoriesOf, categoryView } from './categories.js';
 import { addDays, formatLong, isDate, isoWeekday, wallClock, zonedToUtc } from './time.js';
 import { photoUrl, STATUS_LABEL } from './agenda.js';
 import { applyLocalCollection, boletaClash, parseCollectInput } from './tax.js';
+import { CL_INSTITUTIONS } from '../lib/fintoc.js';
 import { currentRates, MAX_PAYMENT_FEE_PERCENT, quote, ratesFrom, ratesView } from './pricing.js';
 
 const MIN = 60 * 1000;
@@ -92,7 +93,10 @@ export const CSV_COLUMNS = [
 ];
 
 
-export function createAdmin({ agenda, pro, clock = Date.now, mailer, logger = console, frontUrl = 'http://localhost:5173', env = {}, adminInbox, onlinePayments = { ready: false }, payments = null, billing = null, deposits = null, messaging = null, reviews = null, giftCards = null }) {
+/* SPEC-70 CB-06: medios de Fintoc sin cuenta del pagador → el reembolso pide la cuenta del cliente. */
+export const REFUND_NEEDS_ACCOUNT = ['banco_estado'];
+
+export function createAdmin({ agenda, pro, clock = Date.now, mailer, logger = console, frontUrl = 'http://localhost:5173', env = {}, adminInbox, onlinePayments = { ready: false }, payments = null, billing = null, deposits = null, messaging = null, reviews = null, giftCards = null, onlineProvider = null, fintoc = null, fintocStatus = null, taxRecords = null }) {
   /* ─── Acceso */
   function requireAdmin(user) {
     if (!user) throw new HttpError(401, 'unauthorized', 'Tu sesión venció. Inicia sesión para continuar.');
@@ -156,9 +160,11 @@ export function createAdmin({ agenda, pro, clock = Date.now, mailer, logger = co
       /* SPEC-52: reseñas nuevas de los últimos 7 días. */
       reviews ? reviews.countSince(b, 7) : 0,
     ]);
+    /* SPEC-70 RN-16: "Boletas por emitir (N)" en Inicio (boletas y notas de crédito). */
+    const pendingReceipts = taxRecords ? await taxRecords.pendingCount(b._id) : 0;
     return {
       today,
-      cards: { pendingBarbers, today: todayCount, pendingConfirm, refundsPending: refunds, monthRevenueCLP: monthStats.revenue.totalCLP, depositsToReview: depositCounts.review, depositsToRefund: depositCounts.refund, reviewsLast7d },
+      cards: { pendingBarbers, today: todayCount, pendingConfirm, refundsPending: refunds, monthRevenueCLP: monthStats.revenue.totalCLP, depositsToReview: depositCounts.review, depositsToRefund: depositCounts.refund, reviewsLast7d, boletasPorEmitir: pendingReceipts },
       alerts,
       unread,
       user: publicUser(user),
@@ -446,11 +452,28 @@ export function createAdmin({ agenda, pro, clock = Date.now, mailer, logger = co
         mpPaymentId: p.mpPaymentId || null,
         refundError: p.refundError || null,
         refundInFlight: Boolean(p.refundInFlight),
-        duplicates: (p.duplicates || []).map((d) => ({ mpPaymentId: d.mpPaymentId, amountCLP: d.amountCLP, status: d.status, refundError: d.refundError || null })),
+        duplicates: (p.duplicates || []).map((d) => ({ mpPaymentId: d.mpPaymentId, amountCLP: d.amountCLP, status: d.status, refundError: d.refundError || null, ...(d.provider === 'fintoc' ? { provider: 'fintoc', paymentType: d.paymentType || null, refundNeedsAccount: REFUND_NEEDS_ACCOUNT.includes(String(d.paymentType || '')) } : {}) })),
       };
     }
     out.canRevertNoShow = canRevertNoShow(appt, now);
-    out.canRefund = Boolean(payments?.ready) && p.method === 'online' && p.status === 'reembolso_pendiente' && Boolean(p.mpPaymentId) && !p.refundInFlight;
+    out.canRefund = Boolean(payments?.canRefund ? payments.canRefund(p) : payments?.ready) && p.method === 'online' && p.status === 'reembolso_pendiente' && Boolean(p.mpPaymentId) && !p.refundInFlight;
+    /* SPEC-70: proveedor y estado del reembolso con Fintoc. CB-06: Botón BancoEstado exige la cuenta del cliente. */
+    if (p.method === 'online') {
+      out.payment.provider = p.provider === 'fintoc' ? 'fintoc' : p.mpPaymentId ? 'mercadopago' : null;
+      if (p.provider === 'fintoc') {
+        out.payment.operationId = p.mpPaymentId || null;
+        out.payment.paymentType = p.split?.paymentType || p.mpPaymentType || null;
+        out.payment.dispute = p.dispute?.status ? { status: p.dispute.status, deadline: p.dispute.deadline ? new Date(p.dispute.deadline).toISOString() : null } : null;
+        out.payment.boletaFolio = p.receipt?.boletaFolio || null;
+      }
+    }
+    /* CB-06 (dentro de payment, junto al resto del pago): Botón BancoEstado pide la cuenta del cliente y los
+       bancos aceptados por Fintoc (también si un duplicado lo necesita). */
+    if (out.payment) {
+      out.payment.refundNeedsAccount = p.method === 'online' && p.provider === 'fintoc' && REFUND_NEEDS_ACCOUNT.includes(String(p.split?.paymentType || p.mpPaymentType || ''));
+      // Todo pago Fintoc la trae: el formulario de la cuenta también aparece cuando Fintoc responde con un código que la pide.
+      if (p.provider === 'fintoc' || out.payment.duplicates?.some((d) => d.provider === 'fintoc')) out.payment.bankInstitutions = Object.entries(CL_INSTITUTIONS).map(([id, name]) => ({ id, name }));
+    }
     return out;
   }
 
@@ -462,7 +485,8 @@ export function createAdmin({ agenda, pro, clock = Date.now, mailer, logger = co
     const summary = `${before.customerSnapshot?.name || 'Cliente'} · $${before.pricing?.totalCLP} · pago ${paymentId || before.payment?.mpPaymentId || '—'}`;
     if (!payments) throw new HttpError(503, 'payments_not_configured', 'Mercado Pago no está configurado');
     try {
-      const r = await payments.refund(user, id, { paymentId });
+      /* body.bankAccount (CB-06) va directo a Fintoc: no se guarda ni entra en la auditoría. */
+      const r = await payments.refund(user, id, { paymentId, bankAccount: body.bankAccount });
       await audit(user, b, 'appointment.refund', { entity: 'appointment', entityId: before._id, summary, before: { payment: before.payment?.status }, after: { payment: r.appt.payment?.status, duplicate: r.duplicate || undefined } });
       return serializeAdmin(r.appt, b, clock());
     } catch (err) {
@@ -601,6 +625,7 @@ export function createAdmin({ agenda, pro, clock = Date.now, mailer, logger = co
       applyLocalCollection(a, { ...input, provider: billing?.provider ?? payments?.taxProvider ?? { id: 'voucher', automaticFor: () => null }, now: clock() });
       return { by: 'admin', byUserId: user._id, reason: 'Pago en el local cobrado' };
     });
+    await taxRecords?.recordLocal(appt);
     await audit(user, b, 'appointment.collect', { entity: 'appointment', entityId: appt._id, summary: `${appt.customerSnapshot?.name || 'Cliente'} · $${appt.pricing?.totalCLP}${input.method ? ` · ${input.method}` : ''}${input.number ? ` · boleta ${input.number}` : ''}`, before, after: { payment: 'cobrado', method: input.method, boleta: input.number } });
     return serializeAdmin(appt, b, clock());
   }
@@ -1126,10 +1151,60 @@ export function createAdmin({ agenda, pro, clock = Date.now, mailer, logger = co
     return computeStats(b, parseRange(q, clock(), b.timezone));
   }
 
-  /* ─── Configuración (RN-08). Las credenciales de pago NUNCA pasan por acá. */
+  /* ─── SPEC-70: panel "Cobros en línea (Fintoc)", solo lectura. Sin secretos ni datos bancarios
+     completos (RN-12): IDs enmascarados, RUT enmascarado y últimos 4 dígitos. */
+  async function onlinePaymentsInfo(user, { recheck = false } = {}) {
+    const b = await ctx(user);
+    const provider = onlineProvider?.provider || 'none';
+    if (provider === 'fintoc' && fintocStatus) {
+      if (recheck) {
+        await fintocStatus.refresh({ force: true });
+        await audit(user, b, 'online_payments.recheck', { entity: 'platform', summary: 'Volver a comprobar Fintoc' });
+      } else await fintocStatus.ensureFresh();
+    }
+    const cfg = fintocStatus?.config || {};
+    let available = false;
+    let reason = null;
+    if (provider === 'fintoc') ({ ok: available, reason } = fintocStatus.available());
+    else if (provider === 'mercadopago') {
+      available = Boolean(env.MP_ACCESS_TOKEN);
+      reason = available ? null : 'not_configured';
+    } else reason = onlineProvider?.reason || 'provider_none';
+    const rec = fintocStatus ? fintocStatus.publicRecipients() : { root: { entityId: null, status: 'missing', holderIdMasked: null, accountLast4: null }, platform: { entityId: null, status: 'missing', holderIdMasked: null, accountLast4: null, receiver: cfg.receiver || 'pedro_persona_natural' } };
+    return {
+      provider,
+      mode: provider === 'fintoc' ? fintoc?.mode || null : provider === 'mercadopago' ? (String(env.MP_ACCESS_TOKEN || '').startsWith('TEST-') ? 'test' : env.MP_ACCESS_TOKEN ? 'live' : null) : null,
+      available,
+      reason: available ? null : reason,
+      splitPercent: cfg.percent ?? 10,
+      receivers: rec,
+      splitUnavailableAt: fintocStatus?.splitUnavailableAt ? fintocStatus.splitUnavailableAt.toISOString() : null,
+      lastSplitCheckAt: fintocStatus?.lastSplitCheckAt ? fintocStatus.lastSplitCheckAt.toISOString() : null,
+    };
+  }
+
+  /* ─── SPEC-70 RN-16/17: "Boletas por emitir" (la auditoría la registra taxRecords). */
+  async function boletas(user, q = {}) {
+    const b = await ctx(user);
+    if (!taxRecords) return { items: [], counts: { por_emitir: 0, emitida: 0, notasCreditoPorEmitir: 0 } };
+    return taxRecords.list(b._id, q);
+  }
+  async function markBoletaIssued(user, id, body = {}) {
+    const b = await ctx(user);
+    if (!taxRecords) throw new HttpError(404, 'not_found', 'No encontramos esa boleta');
+    return taxRecords.markIssued(user, b._id, id, body);
+  }
+  async function undoBoleta(user, id) {
+    const b = await ctx(user);
+    if (!taxRecords) throw new HttpError(404, 'not_found', 'No encontramos esa boleta');
+    return taxRecords.undo(user, b._id, id);
+  }
+
+  /* ─── Configuración (RN-08). Las credenciales de pago NUNCA pasan por acá. `mercadoPago.ready` es
+     solo de Mercado Pago (SPEC-70): con Fintoc activo el panel usa GET /api/admin/online-payments. */
   function mpInfo() {
     const token = String(env.MP_ACCESS_TOKEN || '');
-    return { configured: Boolean(token), mode: !token ? null : token.startsWith('TEST-') ? 'sandbox' : 'production', ready: Boolean(onlinePayments.ready) };
+    return { configured: Boolean(token), mode: !token ? null : token.startsWith('TEST-') ? 'sandbox' : 'production', ready: (onlinePayments.provider || 'mercadopago') === 'mercadopago' && Boolean(onlinePayments.ready) };
   }
 
   async function getSettings(user) {
@@ -1170,6 +1245,8 @@ export function createAdmin({ agenda, pro, clock = Date.now, mailer, logger = co
       const online = p.online ?? Boolean(b.payments?.onlineEnabled);
       const local = p.local ?? b.payments?.localEnabled !== false;
       if (!online && !local) fields['payments.local'] = 'one_required';
+      /* SPEC-70: sin proveedor de pago en línea, "solo en línea" deja la reserva imposible. */
+      else if (online && !local && (onlinePayments.provider || onlineProvider?.provider) === 'none') fields['payments.local'] = 'online_unavailable';
       set['payments.onlineEnabled'] = online;
       set['payments.localEnabled'] = local;
     }
@@ -1208,7 +1285,7 @@ export function createAdmin({ agenda, pro, clock = Date.now, mailer, logger = co
         Object.assign(set, g.set);
       }
     }
-    if (Object.keys(fields).length) throw fieldError(fields, fields['payments.local'] === 'one_required' ? 'Deja al menos una forma de pago habilitada' : 'Revisa los valores');
+    if (Object.keys(fields).length) throw fieldError(fields, fields['payments.local'] === 'one_required' ? 'Deja al menos una forma de pago habilitada' : fields['payments.local'] === 'online_unavailable' ? 'El pago en línea está apagado en el servidor: deja habilitado "Pagar en el local".' : 'Revisa los valores');
     const before = await getSettings(user);
     if (Object.keys(set).length) await Business.updateOne({ _id: b._id }, { $set: set });
     /* RN-08: la comisión se congela en cada cita nueva; cambiarla no toca las existentes. */
@@ -1323,6 +1400,10 @@ export function createAdmin({ agenda, pro, clock = Date.now, mailer, logger = co
     requireAdmin,
     status,
     overview,
+    onlinePaymentsInfo,
+    boletas,
+    markBoletaIssued,
+    undoBoleta,
     notifications,
     markRead,
     listBarbers,

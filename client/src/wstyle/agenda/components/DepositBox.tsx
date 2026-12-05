@@ -3,6 +3,7 @@ import { agenda, ApiError, type Appointment } from '../api';
 import { bankText, countdown, depositChips, receiptProblem, serverOffset } from '../deposit';
 import { clp } from '../util';
 import { Notice } from './ui';
+import { openingLabel, openTargetName } from '../../payments';
 
 // SPEC-56 §2: aviso en el paso "Confirmar y pagar" cuando el local pide seña a este cliente (pago en el local).
 export function DepositNotice({ amountCLP, restCLP, minutes, accepted, error, onAccept }: {
@@ -50,6 +51,16 @@ export function DepositBox({ appt, onChange, onCancel, busy }: { appt: Appointme
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [switching, setSwitching] = useState(false);
+  // SPEC-70: con qué se paga en línea (el del pago si ya existe; si no, el proveedor activo del catálogo).
+  const canSwitch = appt.actions.includes('deposit_pay_online');
+  const [catalogProvider, setCatalogProvider] = useState<string | null>(null);
+  useEffect(() => {
+    if (!canSwitch || appt.payment.provider) return;
+    let alive = true;
+    agenda.catalog().then((c) => alive && setCatalogProvider(c.business.payments?.provider ?? null), () => {});
+    return () => { alive = false; };
+  }, [canSwitch, appt.payment.provider]);
+  const provider = appt.payment.provider ?? catalogProvider;
   const input = useRef<HTMLInputElement>(null);
   const waiting = appt.status === 'pendiente_sena' && d.status === 'por_pagar';
   const canUpload = appt.actions.includes('deposit_upload');
@@ -103,7 +114,7 @@ export function DepositBox({ appt, onChange, onCancel, busy }: { appt: Appointme
       location.assign(co.initPoint);
     } catch (e) {
       setSwitching(false);
-      setError(e instanceof ApiError && e.status ? e.message : 'No pudimos abrir Mercado Pago. Inténtalo de nuevo.');
+      setError(e instanceof ApiError && e.status ? e.message : `No pudimos abrir ${openTargetName(provider)}. Inténtalo de nuevo.`);
       agenda.get(appt.id).then(onChange).catch(() => {});
     }
   }
@@ -189,7 +200,7 @@ export function DepositBox({ appt, onChange, onCancel, busy }: { appt: Appointme
       {waiting && (
         <div className="ag-actions ag-actions--wrap">
           {appt.shopWhatsapp && <a className="btn btn--ghost" href={appt.shopWhatsapp} target="_blank" rel="noopener">Escribir por WhatsApp al local</a>}
-          {appt.actions.includes('deposit_pay_online') && <button type="button" className="btn btn--ghost" disabled={switching || busy} onClick={payOnline}>{switching ? 'Abriendo Mercado Pago…' : 'Mejor pagar todo en línea'}</button>}
+          {appt.actions.includes('deposit_pay_online') && <button type="button" className="btn btn--ghost" disabled={switching || busy} onClick={payOnline}>{switching ? openingLabel(provider) : 'Mejor pagar todo en línea'}</button>}
           {onCancel && appt.actions.includes('cancel') && <button type="button" className="btn btn--ghost" disabled={busy} onClick={onCancel}>Cancelar la hora</button>}
         </div>
       )}

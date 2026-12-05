@@ -9,6 +9,7 @@ import Shell from '../components/Shell';
 import WaitlistMine from '../components/WaitlistMine';
 import { Field, Notice, PasswordField, Spinner, StatusPill, Unavailable } from '../components/ui';
 import { clMobile, clp, fieldMessage, prettyPhone, weakPassword } from '../util';
+import { boletaLine, paidWith, receiptLabel } from '../pay';
 import { starsLabel, starsText } from '../../reviews';
 import { ACCOUNT_ENTRY_URL, staffPanel } from '../../links';
 
@@ -208,7 +209,10 @@ export function MyAppointmentsPage({ ctx }: { ctx: AgendaCtx }) {
           <li key={a.id}>
             <a className="ag-item" href={`/wstyle/cita/?id=${a.id}`}>
               <span className="ag-item__main"><strong>{a.service.name}</strong> con {a.professional.name}<span className="ag-item__when">{a.when}</span></span>
-              <span className="ag-item__side"><StatusPill status={a.status} label={a.statusLabel} /><span>{clp.format(a.pricing.totalCLP)}{a.pricing.feesIncluded && (a.pricing.serviceFeeCLP ?? 0) > 0 && <small className="ag-muted"> · incl. tarifa de servicio {clp.format(a.pricing.serviceFeeCLP ?? 0)}</small>}</span>{a.payment.backing && <span className="ag-item__receipt" data-backing={a.payment.backing.kind}>{a.payment.backing.kind === 'voucher_mp' ? 'Voucher MP' : `Boleta N° ${a.payment.backing.number}`}</span>}</span>
+              <span className="ag-item__side"><StatusPill status={a.status} label={a.statusLabel} /><span>{clp.format(a.pricing.totalCLP)}{a.pricing.feesIncluded && (a.pricing.serviceFeeCLP ?? 0) > 0 && <small className="ag-muted"> · incl. tarifa de servicio {clp.format(a.pricing.serviceFeeCLP ?? 0)}</small>}</span>{a.payment.backing && <span className="ag-item__receipt" data-backing={a.payment.backing.kind}>{receiptLabel(a.payment.backing)}</span>}
+                {/* SPEC-70 RN-19: "Pagado con Fintoc · N° de operación" y la boleta manual si ya tiene folio. */}
+                {a.payment.provider === 'fintoc' && a.payment.status === 'pagado' && <span className="ag-item__receipt" data-paid-with="fintoc">{paidWith(a.payment)}</span>}
+                {!a.payment.backing && boletaLine(a.payment) && <span className="ag-item__receipt" data-boleta-folio={a.payment.boletaFolio ?? ''}>{boletaLine(a.payment)}</span>}</span>
             </a>
             {/* SPEC-52: cita atendida → invitar a reseñar, o sus estrellas si ya lo hizo. */}
             {a.review ? (

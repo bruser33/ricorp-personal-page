@@ -193,7 +193,7 @@ export function depositView(appt, role, b) {
 }
 
 /* ─── Módulo completo (subida, revisión, vencimiento, configuración). */
-export function createDeposits({ agenda, rule, store, clock = Date.now, logger = console, mailer, adminInbox = null, frontUrl = 'http://localhost:5173', onSlotReleased = null }) {
+export function createDeposits({ agenda, rule, store, clock = Date.now, logger = console, mailer, adminInbox = null, frontUrl = 'http://localhost:5173', onSlotReleased = null, taxRecords = null }) {
   const now = () => clock();
   const notFound = () => new HttpError(404, 'not_found', 'No encontramos esta cita');
   const stale = (message = 'Esta acción ya no es posible. Recarga para ver el estado actual.') => new HttpError(409, 'invalid_transition', message, { reason: 'stale' });
@@ -445,6 +445,8 @@ export function createDeposits({ agenda, rule, store, clock = Date.now, logger =
       }
       return { by: 'admin', byUserId: user._id, reason: `Seña ${a.deposit.reference} confirmada` };
     });
+    /* SPEC-70 RN-14: la seña confirmada lleva su propia boleta manual (fuera de la mutación: nunca la bloquea). */
+    if (appt.deposit?.status === 'confirmada') await taxRecords?.recordDeposit(appt);
     await mail(b, appt, 'confirmed');
     await audit(user, b, 'deposit.confirm', { entityId: appt._id, summary: `${appt.customerSnapshot?.name || 'Cliente'} · $${appt.deposit.amountCLP} · ${appt.deposit.reference}`, before: { deposit: 'en_revision' }, after: { deposit: appt.deposit.status } });
     return appt;
@@ -507,6 +509,8 @@ export function createDeposits({ agenda, rule, store, clock = Date.now, logger =
       a.deposit.refundedByUserId = user._id;
       return { by: 'admin', byUserId: user._id, reason: `Seña ${a.deposit.reference} devuelta` };
     });
+    /* SPEC-70 RN-17: seña devuelta → su boleta emitida pide nota de crédito; si no se emitió, ya no corresponde. */
+    await taxRecords?.onRefund({ businessId: b._id, sourceKey: `deposit:${appt._id}`, at: t });
     await audit(user, b, 'deposit.refunded', { entityId: appt._id, summary: `${appt.customerSnapshot?.name || 'Cliente'} · $${appt.deposit.amountCLP} · ${appt.deposit.reference}`, before: { deposit: 'por_devolver' }, after: { deposit: 'devuelta' } });
     return appt;
   }

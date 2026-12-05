@@ -23,6 +23,7 @@ import ServicesPage from './pages/ServicesPage';
 import SettingsPage from './pages/SettingsPage';
 import StatsPage from './pages/StatsPage';
 import { SECTIONS, sectionFromPath } from './util';
+import { boletas, boletasDue as dueOf } from '../payments';
 
 // Panel del super admin (SPEC-34): /wstyle/admin/ y sus secciones, cada una una carpeta real en dist/ con su
 // index.html (recargar funciona en Pages y en vite preview). El enrutado es por location.pathname.
@@ -33,6 +34,7 @@ export default function AdminApp({ fbReturn }: { fbReturn: FacebookReturn | null
   const [statusErr, setStatusErr] = useState<ApiError | null>(null);
   const [unread, setUnread] = useState(0);
   const [depositsDue, setDepositsDue] = useState(0);
+  const [boletasDue, setBoletasDue] = useState(0);
   const user = session.user;
   const isAdmin = Boolean(user?.roles.includes('superadmin'));
 
@@ -50,6 +52,8 @@ export default function AdminApp({ fbReturn }: { fbReturn: FacebookReturn | null
     let alive = true;
     admin.notifications().then((n) => { if (alive) setUnread(n.unread); }, () => {});
     admin.deposits('review').then((d) => { if (alive) setDepositsDue(d.counts.review); }, () => {});
+    // SPEC-70: contador de "Boletas por emitir" (un server sin SPEC-70 responde 404: sin contador).
+    boletas.list({ status: 'por_emitir' }).then((b) => { if (alive) setBoletasDue(dueOf(b.counts)); }, () => {});
     return () => { alive = false; };
   }, [isAdmin]);
   useEffect(() => {
@@ -112,7 +116,7 @@ export default function AdminApp({ fbReturn }: { fbReturn: FacebookReturn | null
     inicio: <HomePage onUnread={setUnread} />,
     barberos: <BarbersPage />,
     citas: <AppointmentsPage />,
-    pagos: <PaymentsPage onDepositCounts={(c) => setDepositsDue(c.review)} />,
+    pagos: <PaymentsPage onDepositCounts={(c) => setDepositsDue(c.review)} onBoletaCounts={(c) => setBoletasDue(dueOf(c))} boletasDue={boletasDue} />,
     rendicion: <RendicionPage />,
     mensajes: <MessagesPage />,
     'gift-cards': <GiftCardsPage />,
@@ -127,5 +131,5 @@ export default function AdminApp({ fbReturn }: { fbReturn: FacebookReturn | null
     auditoria: <AuditPage />,
   }[section];
 
-  return <AdminShell section={section} unread={unread} depositsDue={depositsDue} userLabel={user.email ?? user.name} onLogout={logout}>{page}</AdminShell>;
+  return <AdminShell section={section} unread={unread} depositsDue={depositsDue} boletasDue={boletasDue} userLabel={user.email ?? user.name} onLogout={logout}>{page}</AdminShell>;
 }

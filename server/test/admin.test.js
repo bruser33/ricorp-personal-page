@@ -732,10 +732,10 @@ describe('AC-09 configuración', () => {
 
   test('deshabilitar "Pagar en línea" la quita del paso 4; al menos una forma de pago', async () => {
     let cat = await t.get('/api/wstyle/catalog', null);
-    assert.deepEqual(cat.json.business.payments, { online: false, local: true });
+    assert.deepEqual({ ...cat.json.business.payments, provider: undefined }, { online: false, local: true, provider: undefined });
     assert.equal((await t.put('/api/admin/settings', { payments: { online: true } })).status, 200);
     cat = await t.get('/api/wstyle/catalog', null);
-    assert.deepEqual(cat.json.business.payments, { online: true, local: true });
+    assert.deepEqual(cat.json.business.payments, { online: true, local: true, provider: 'mercadopago' });
     assert.equal((await t.put('/api/admin/settings', { payments: { online: false } })).status, 200);
     cat = await t.get('/api/wstyle/catalog', null);
     assert.equal(cat.json.business.payments.online, false);
@@ -930,6 +930,8 @@ describe('AC-02 matriz de autorización', () => {
       ['POST /api/wstyle/appointments/:id/deposit/pay-online', { anon: 401, client: 404, approved: 404, pending: 404, admin: 404 }, { path: `/api/wstyle/appointments/${appt}/deposit/pay-online` }],
       /* Webhook público: lo autentica la firma x-signature (sin firma → 401 para todos). */
       ['POST /api/payments/mp/webhook', { anon: 401, client: 401, approved: 401, pending: 401, admin: 401 }, { path: '/api/payments/mp/webhook?data.id=1&type=payment' }],
+      /* SPEC-70: webhook de Fintoc sin firma válida → 400 (como pide la doc de Fintoc). */
+      ['POST /api/payments/fintoc/webhook', { anon: 400, client: 400, approved: 400, pending: 400, admin: 400 }],
       /* Barbero: registro (anónimo), perfil propio (aprobado y pendiente), operación (solo aprobado) */
       ['POST /api/pro/register', pub], ['POST /api/pro/facebook/register', pub],
       ['GET /api/pro/me', barberEdit], ['PATCH /api/pro/profile', barberEdit], ['PUT /api/pro/services', barberEdit], ['PUT /api/pro/availability', barberEdit],
@@ -978,6 +980,11 @@ describe('AC-02 matriz de autorización', () => {
       /* SPEC-37 regla 1: pagos y rendición solo para el super admin; el resto (también el visitante) → 403. */
       ['GET /api/admin/payments', { ...adminOnly, anon: 403 }], ['POST /api/admin/payments/:id/boleta', { ...adminOnly, anon: 403 }, { path: `/api/admin/payments/${appt}/boleta` }],
       ['GET /api/admin/rendicion', { ...adminOnly, anon: 403 }], ['GET /api/admin/rendicion.csv', { ...adminOnly, anon: 403 }],
+      /* SPEC-70: cobros en línea con Fintoc y boletas por emitir (solo super admin, como Pagos). */
+      ['GET /api/admin/online-payments', { ...adminOnly, anon: 403 }], ['POST /api/admin/online-payments/recheck', { ...adminOnly, anon: 403 }],
+      ['GET /api/admin/boletas', { ...adminOnly, anon: 403 }],
+      ['POST /api/admin/boletas/:id/issued', { ...adminOnly, anon: 403 }, { path: `/api/admin/boletas/${fake}/issued` }],
+      ['POST /api/admin/boletas/:id/undo', { ...adminOnly, anon: 403 }, { path: `/api/admin/boletas/${fake}/undo` }],
       /* SPEC-53 RN-08: mensajes de WhatsApp y su configuración, solo el super admin. */
       ['GET /api/admin/messages', adminOnly], ['GET /api/admin/messages/:id', adminOnly, { path: `/api/admin/messages/${fake}` }],
       ['POST /api/admin/messages/:id/stop', adminOnly, { path: `/api/admin/messages/${fake}/stop` }], ['POST /api/admin/messages/:id/retry', adminOnly, { path: `/api/admin/messages/${fake}/retry` }],

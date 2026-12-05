@@ -18,8 +18,15 @@ describe('PriceBreakdown', () => {
   it('admin (split): las dos partes por separado', () => {
     const t = text(renderToStaticMarkup(<dl><PriceBreakdown pricing={p} split /></dl>));
     expect(t).toMatch(/Administración de la plataforma \(10 %\) \$\s?1\.200/);
-    expect(t).toMatch(/Costo de pagos \(Mercado Pago 3,19 % \+ IVA\) \$\s?521/);
+    expect(t).toMatch(/Costo de pagos \(3,19 % \+ IVA\) \$\s?521/);
     expect(t).not.toContain('Tarifa de servicio');
+  });
+  it('SPEC-70: el costo de pagos nombra al proveedor real (o ninguno si no se sabe)', () => {
+    const fin = text(renderToStaticMarkup(<dl><PriceBreakdown pricing={p} split provider="fintoc" /></dl>));
+    expect(fin).toMatch(/Costo de pagos \(Fintoc 3,19 % \+ IVA\)/);
+    const mp = text(renderToStaticMarkup(<dl><PriceBreakdown pricing={p} split provider="mercadopago" /></dl>));
+    expect(mp).toMatch(/Costo de pagos \(Mercado Pago 3,19 % \+ IVA\)/);
+    expect(text(renderToStaticMarkup(<dl><PriceBreakdown pricing={p} split provider="none" /></dl>))).not.toMatch(/Mercado Pago|Fintoc/);
   });
   it('cita antigua (sin feesIncluded): sin tarifa', () => {
     const t = text(renderToStaticMarkup(<dl><PriceBreakdown pricing={{ priceCLP: 12000, surchargeCLP: 0, totalCLP: 12000, platformFeeCLP: 1200 }} /></dl>));
