@@ -35,6 +35,14 @@ jobs:
         env:
           VITE_BASE: /${{ github.event.repository.name }}/
           VITE_API_URL: ${{ vars.VITE_API_URL }}
+          # Ricorp Lab (SPEC-71): links públicos de checkout, como variables (no secretos).
+          # Sin variable, ese botón queda en «Próximamente».
+          VITE_MP_URL_ACCESO: ${{ vars.VITE_MP_URL_ACCESO }}
+          VITE_MP_URL_PRO: ${{ vars.VITE_MP_URL_PRO }}
+          VITE_MP_URL_IMPL: ${{ vars.VITE_MP_URL_IMPL }}
+          VITE_WHOP_URL_ACCESO: ${{ vars.VITE_WHOP_URL_ACCESO }}
+          VITE_WHOP_URL_PRO: ${{ vars.VITE_WHOP_URL_PRO }}
+          VITE_WHOP_URL_IMPL: ${{ vars.VITE_WHOP_URL_IMPL }}
         run: npm run build
 
       - uses: actions/configure-pages@v5
