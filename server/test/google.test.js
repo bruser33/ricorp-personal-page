@@ -212,6 +212,18 @@ describe('login con Google (SPEC-38)', () => {
     assert.equal(back(await callback({ code: 'codigo-bueno', state: f2.state }, f2.cookie)).searchParams.get('gg'), 'ok');
   });
 
+  test('SPEC-72 RN-02: si el link para vincular Google no sale, vuelve con gg=correo_no_enviado (no "revisa tu correo")', async () => {
+    await stop(ctx.server);
+    const failing = { mode: 'resend', outbox: [], async send() { return { ok: false, status: 'failed', error: 'only testing emails' }; } };
+    ctx = await start({ now: NOW, env: GG_ENV, googleFetch: fake.fetchImpl, logger, mailer: failing });
+    await User.create({ email: 'ana@gmail.com', emailVerified: false, name: 'Ana', roles: ['client'], identities: [{ provider: 'facebook', providerUserId: 'fb-x' }] });
+    const f = await startFlow();
+    const r = await callback({ code: 'codigo-bueno', state: f.state }, f.cookie);
+    assert.equal(back(r).searchParams.get('gg'), 'correo_no_enviado');
+    assert.equal(sessionCookie(r.headers), null);
+    assert.ok(logs.some((l) => l.includes('gg_link_email') && l.includes('an***@gmail.com')));
+  });
+
   test('AC-10 cuenta solo Facebook con el email YA verificado → se vincula y entra', async () => {
     await User.create({ email: 'ana@gmail.com', emailVerified: true, name: 'Ana', roles: ['client'], identities: [{ provider: 'facebook', providerUserId: 'fb-1' }] });
     const f = await startFlow();

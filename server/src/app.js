@@ -330,6 +330,9 @@ export function createApp({
       ok: true,
       mongo: mongoose.connection.readyState,
       mailer: mailer === 'dry-run' && !DRY_RUN_ALLOWED ? 'unconfigured' : mailer,
+      /* SPEC-72 RN-10: el correo de cuentas usa el remitente de prueba de Resend (no llega a los clientes).
+         Solo el booleano: nunca la dirección ni el dominio. */
+      mailerSandbox: Boolean(agendaMailer.sandbox),
     });
   });
 

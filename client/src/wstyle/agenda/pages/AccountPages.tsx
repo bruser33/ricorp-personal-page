@@ -1,7 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { agenda, ApiError, auth, type Appointment } from '../api';
+import { agenda, ApiError, auth, WAKING_TEXT, type Appointment } from '../api';
 import type { AgendaCtx } from '../ctx';
 import AuthPanel from '../components/AuthPanel';
+import { ResendVerification, WelcomeNotice } from '../components/AccountMail';
+import { accountScreen, justSignedInSocially } from '../accountFlow';
+import { nav } from '../nav';
 import Shell from '../components/Shell';
 import WaitlistMine from '../components/WaitlistMine';
 import { Field, Notice, PasswordField, Spinner, StatusPill, Unavailable } from '../components/ui';
@@ -9,28 +12,74 @@ import { clMobile, clp, fieldMessage, prettyPhone, weakPassword } from '../util'
 import { starsLabel, starsText } from '../../reviews';
 import { ACCOUNT_ENTRY_URL, staffPanel } from '../../links';
 
+export function StaffChoice({ roles, busy, onClient }: { roles: readonly string[]; busy: boolean; onClient: () => void }) {
+  const admin = roles.includes('superadmin');
+  return (
+    <div data-staff-choice={admin ? 'admin' : 'barber'}>
+      <h2 className="ag-h3">{admin ? 'Entraste con una cuenta de administración' : 'Entraste con una cuenta de barbero'}</h2>
+      <div className="ag-actions ag-actions--wrap">
+        <a className="btn btn--primary" href={staffPanel(roles) ?? '/wstyle/'}>{admin ? 'Ir al panel de administración' : 'Ir a mi panel de barbero'}</a>
+        <button type="button" className="btn btn--ghost" disabled={busy} onClick={onClient}>Seguir como cliente</button>
+      </div>
+    </div>
+  );
+}
+
 // /wstyle/cuenta/: entrar / crear cuenta (sin sesión) o "Mi cuenta" (con sesión).
 export function AccountPage({ ctx }: { ctx: AgendaCtx }) {
   const { session, whatsapp, fbReturn } = ctx;
   const user = session.user;
-  const [welcome, setWelcome] = useState<string | null>(null);
+  // SPEC-72: verificationSent null = no se sabe (RN-06).
+  const [welcome, setWelcome] = useState<{ name: string; verificationSent?: boolean | null } | null>(null);
+  const [authedHere, setAuthedHere] = useState(() => justSignedInSocially(fbReturn));
+  const [asClient, setAsClient] = useState(false);
+  const [clientBusy, setClientBusy] = useState(false);
+  const [clientErr, setClientErr] = useState<string | null>(null);
   const [phone, setPhone] = useState('');
   const [phoneErr, setPhoneErr] = useState<string | undefined>();
-  const [sent, setSent] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [waBusy, setWaBusy] = useState(false);
   const [waMsg, setWaMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const params = new URLSearchParams(location.search);
   const deleted = params.has('eliminada');
   const fromHeader = params.get('acceso') === '1';
-  const panel = fromHeader && user ? staffPanel(user.roles) : null;
+  const screen = accountScreen({ user, fromHeader, authedHere, asClient });
+  const panel = screen === 'redirect' && user ? staffPanel(user.roles) : null;
   useEffect(() => {
-    if (panel) location.replace(panel);
+    if (panel) nav.replace(panel);
   }, [panel]);
 
-  if (session.status === 'loading') return <Shell user={null} current="cuenta"><Spinner label="Cargando tu cuenta…" /></Shell>;
+  if (session.status === 'loading') return <Shell user={null} current="cuenta"><Spinner label={session.waking ? WAKING_TEXT : 'Cargando tu cuenta…'} /></Shell>;
   if (session.status === 'offline') return <Shell user={null} current="cuenta"><Unavailable whatsapp={whatsapp} onRetry={() => session.refresh()} /></Shell>;
   if (panel) return <Shell user={user} current="cuenta"><Spinner label="Abriendo tu panel…" /></Shell>;
+
+  // "Seguir como cliente": si la cuenta no tiene el rol cliente, primero se agrega (CB-24 de SPEC-32).
+  async function continueAsClient() {
+    if (!user) return;
+    setClientBusy(true);
+    setClientErr(null);
+    try {
+      if (!user.roles.includes('client')) session.setUser(await auth.addClientRole());
+      setAsClient(true);
+      history.replaceState(history.state, '', '/wstyle/cuenta/');
+    } catch (err) {
+      setClientErr(err instanceof ApiError && err.status !== 0 ? err.message : 'No pudimos conectar con la agenda. Inténtalo de nuevo.');
+    } finally {
+      setClientBusy(false);
+    }
+  }
+
+  if (screen === 'choice' && user) {
+    return (
+      <Shell user={user} current="cuenta">
+        <h1 className="ag-h1">Tu cuenta</h1>
+        <div className="ag-card ag-narrow">
+          {clientErr && <Notice tone="error">{clientErr}</Notice>}
+          <StaffChoice roles={user.roles} busy={clientBusy} onClient={continueAsClient} />
+        </div>
+      </Shell>
+    );
+  }
 
   if (!user) {
     return (
@@ -38,8 +87,12 @@ export function AccountPage({ ctx }: { ctx: AgendaCtx }) {
         <h1 className="ag-h1">Tu cuenta</h1>
         <div className="ag-card ag-narrow">
           {deleted && <Notice tone="ok">Tu cuenta fue eliminada.</Notice>}
-          <AuthPanel facebook={session.facebook} google={session.google} returnTo={fromHeader ? ACCOUNT_ENTRY_URL : '/wstyle/cuenta/'} fbReturn={fbReturn}
-            onAuthed={(u, info) => { session.setUser(u); if (info.created) setWelcome(`¡Listo, ${u.name.split(' ')[0]}! Te enviamos un correo para confirmar tu email.`); }} />
+          <AuthPanel facebook={session.facebook} google={session.google} returnTo={fromHeader ? ACCOUNT_ENTRY_URL : '/wstyle/cuenta/'} fbReturn={fbReturn} whatsapp={whatsapp}
+            onAuthed={(u, info) => {
+              setAuthedHere(true);
+              session.setUser(u);
+              setWelcome(info.created ? { name: u.name.split(' ')[0], verificationSent: info.verificationSent } : null);
+            }} />
           <p className="ag-fine"><a href="/wstyle/pro/registro/">¿Eres barbero? Trabaja con nosotros</a></p>
         </div>
       </Shell>
@@ -75,7 +128,7 @@ export function AccountPage({ ctx }: { ctx: AgendaCtx }) {
     <Shell user={user} current="cuenta">
       <h1 className="ag-h1">Mi cuenta</h1>
       <div className="ag-card ag-narrow">
-        {welcome && <Notice tone="ok">{welcome}</Notice>}
+        {welcome && <WelcomeNotice name={welcome.name} verificationSent={welcome.verificationSent} email={user.email} whatsapp={whatsapp} />}
         {!user.phone && (
           <form onSubmit={savePhone} noValidate className="ag-lastdata">
             <h2 className="ag-h3">Un último dato</h2>
@@ -100,10 +153,11 @@ export function AccountPage({ ctx }: { ctx: AgendaCtx }) {
             {waMsg && <Notice tone={waMsg.tone}>{waMsg.text}</Notice>}
           </div>
         )}
-        {!user.emailVerified && (
+        {/* El aviso de bienvenida ya trae [Reenviar el correo] cuando no se confirmó el envío: no se repite. */}
+        {!user.emailVerified && !(welcome && welcome.verificationSent !== true) && (
           <Notice>
             Aún no confirmas tu correo.{' '}
-            {sent ? 'Te enviamos un link nuevo.' : <button type="button" className="ag-link" onClick={async () => { await auth.resendVerification().catch(() => {}); setSent(true); }}>Reenviar el link</button>}
+            <ResendVerification email={user.email} whatsapp={whatsapp} />
           </Notice>
         )}
         <div className="ag-actions ag-actions--wrap">

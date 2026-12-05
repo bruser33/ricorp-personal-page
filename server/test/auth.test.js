@@ -4,7 +4,9 @@
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { AuthToken, User } from '../src/models/index.js';
-import { api, connectDb, disconnectDb, HOUR, MIN, resetDb, sessionCookie, start, stop } from './helpers.js';
+import { api, connectDb, disconnectDb, HOUR, MIN, resetDb, sessionCookie, silent, start, stop } from './helpers.js';
+import { createMailer } from '../src/lib/mailer.js';
+import { createResendLimiter } from '../src/routes/auth.js';
 
 const FB_ENV = { FB_APP_ID: 'app-123', FB_APP_SECRET: 'shh-super-secreto', FB_REDIRECT_URI: 'http://localhost:4000/api/auth/facebook/callback' };
 
@@ -267,6 +269,25 @@ describe('Facebook (AC-22)', () => {
     assert.ok((await User.findById(owner._id)).identities.some((i) => i.providerUserId === 'fb-5'));
   });
 
+  test('SPEC-72 RN-02: facebook/complete con cuenta existente dice si el link salió (linkSent)', async () => {
+    await boot({ id: 'fb-6', name: 'Dueño' });
+    await api(ctx.base, 'POST', '/api/auth/register', { body: { email: 'dueno@correo.cl', name: 'Dueño', phone: '+56912345678', password: 'clave1234' } });
+    let { state, nonce } = await begin('/wstyle/cuenta/');
+    let loc = new URL((await callback({ code: 'codigo-bueno', state }, nonce)).headers.get('location'));
+    const ok = await api(ctx.base, 'POST', '/api/auth/facebook/complete', { body: { token: loc.searchParams.get('t'), email: 'dueno@correo.cl', phone: '987654321' } });
+    assert.equal(ok.status, 202);
+    assert.deepEqual(ok.json, { pending: 'check_email', linkSent: true });
+
+    await stop(ctx.server);
+    const failing = { mode: 'resend', outbox: [], async send() { return { ok: false, status: 'failed', error: 'only testing emails' }; } };
+    ctx = await start({ now: Date.parse('2026-11-01T12:00:00Z'), env: FB_ENV, facebookFetch: fakeGraph({ id: 'fb-7', name: 'Dueño' }), mailer: failing });
+    ({ state, nonce } = await begin('/wstyle/cuenta/'));
+    loc = new URL((await callback({ code: 'codigo-bueno', state }, nonce)).headers.get('location'));
+    const bad = await api(ctx.base, 'POST', '/api/auth/facebook/complete', { body: { token: loc.searchParams.get('t'), email: 'dueno@correo.cl', phone: '987654321' } });
+    assert.equal(bad.status, 202);
+    assert.deepEqual(bad.json, { pending: 'check_email', linkSent: false });
+  });
+
   test('sin credenciales de Facebook el botón se apaga (config) y /start vuelve con fb=no_disponible', async () => {
     await boot({}, {});
     assert.deepEqual((await api(ctx.base, 'GET', '/api/auth/config')).json, { facebook: false, google: false });
@@ -275,5 +296,222 @@ describe('Facebook (AC-22)', () => {
     /* returnTo externo → se ignora (sin open redirect). */
     const evil = await api(ctx.base, 'GET', '/api/auth/facebook/start?r=https://evil.example/');
     assert.equal(new URL(evil.headers.get('location')).pathname, '/wstyle/cuenta/');
+  });
+});
+
+/* SPEC-72: correos de cuenta honestos (registro, recuperar, reenvío), límite de reenvío y remitente
+   de prueba detectable. El mailer es inyectado (servicio externo); usuarios y tokens van a la BD real. */
+describe('SPEC-72 · correos de cuenta', () => {
+  let ctx;
+  const lines = [];
+  const logger = { log() {}, warn: (...a) => lines.push(['warn', a.join(' ')]), error: (...a) => lines.push(['error', a.join(' ')]) };
+  /* Mailer que falla como Resend con el remitente de prueba. */
+  function failingMailer() {
+    const calls = [];
+    return {
+      mode: 'resend',
+      outbox: [],
+      calls,
+      async send(m) {
+        calls.push(m);
+        return { ok: false, status: 'failed', error: 'You can only send testing emails to your own email address' };
+      },
+    };
+  }
+  async function boot(opts = {}) {
+    if (ctx) await stop(ctx.server);
+    await resetDb();
+    lines.length = 0;
+    ctx = await start({ now: Date.parse('2026-11-01T12:00:00Z'), logger, ...opts });
+  }
+  before(connectDb);
+  after(async () => {
+    if (ctx) await stop(ctx.server);
+    await disconnectDb();
+  });
+  const post = (path, body, cookie) => api(ctx.base, 'POST', path, { body, cookie });
+  const register = (over = {}) => post('/api/auth/register', { email: 'camila@correo.cl', name: 'Camila Soto', phone: '+56 9 1234 5678', password: 'clave1234', ...over });
+  const errors = () => lines.filter(([lvl]) => lvl === 'error').map(([, l]) => l);
+
+  test('AC-01 registro con el correo fallando: 201, verificationSent false, sesión, un usuario y log enmascarado', async () => {
+    await boot({ mailer: failingMailer() });
+    const r = await register();
+    assert.equal(r.status, 201);
+    assert.equal(r.json.verificationSent, false);
+    assert.ok(sessionCookie(r.headers), 'deja la cookie de sesión');
+    assert.equal(await User.countDocuments({ email: 'camila@correo.cl' }), 1);
+    const line = errors().find((l) => l.includes('verify_email'));
+    assert.ok(line, `línea de error con verify_email: ${JSON.stringify(lines)}`);
+    assert.match(line, /ca\*\*\*@correo\.cl/);
+    assert.match(line, /resend/);
+    assert.match(line, /only send testing emails/);
+    assert.ok(!lines.some(([, l]) => l.includes('camila@correo.cl')), 'nunca el correo completo en el log');
+  });
+
+  test('AC-02 recuperar con el correo fallando: misma respuesta que un correo inexistente y log reset_password', async () => {
+    await boot({ mailer: failingMailer() });
+    await register();
+    lines.length = 0;
+    const a = await post('/api/auth/forgot', { email: 'camila@correo.cl' });
+    const b = await post('/api/auth/forgot', { email: 'nadie@correo.cl' });
+    assert.equal(a.status, 200);
+    assert.equal(a.status, b.status);
+    assert.deepEqual(a.json, b.json);
+    const line = errors().find((l) => l.includes('reset_password'));
+    assert.ok(line, 'registra el fallo');
+    assert.match(line, /ca\*\*\*@correo\.cl/);
+    assert.ok(!line.includes('camila@correo.cl'));
+  });
+
+  test('AC-03 reenviar: 1 cada 60 s y 5 por hora; verificado no envía; mailer fallando → ok false', async () => {
+    await boot();
+    const cookie = sessionCookie((await register()).headers);
+    ctx.mailer.outbox.length = 0;
+    const resend = () => post('/api/auth/resend-verification', {}, cookie);
+    const first = await resend();
+    assert.equal(first.status, 200);
+    assert.equal(first.json.ok, true);
+    const second = await resend();
+    assert.equal(second.status, 429);
+    assert.equal(second.json.error, 'too_many_requests');
+    assert.match(second.json.message, /Espera/);
+    const statuses = [];
+    for (let i = 0; i < 4; i++) {
+      ctx.clock.now += 61 * 1000;
+      statuses.push((await resend()).status);
+    }
+    assert.deepEqual(statuses, [200, 200, 200, 200], 'del 2.º al 5.º con 61 s entre medio');
+    ctx.clock.now += 61 * 1000;
+    assert.equal((await resend()).status, 429, 'el 6.º dentro de la hora');
+    assert.equal(ctx.mailer.outbox.length, 5);
+    ctx.clock.now += HOUR;
+    assert.equal((await resend()).status, 200, 'pasada la hora vuelve a poder');
+
+    /* Verificado: no envía nada. */
+    await User.updateOne({ email: 'camila@correo.cl' }, { emailVerified: true });
+    ctx.mailer.outbox.length = 0;
+    ctx.clock.now += HOUR;
+    const done = await resend();
+    assert.equal(done.status, 200);
+    assert.deepEqual(done.json, { ok: true, alreadyVerified: true });
+    assert.equal(ctx.mailer.outbox.length, 0);
+
+    /* Mailer fallando → ok: false (y no se afirma un envío). */
+    const failing = failingMailer();
+    await boot({ mailer: failing });
+    const c2 = sessionCookie((await register()).headers);
+    failing.calls.length = 0;
+    const bad = await post('/api/auth/resend-verification', {}, c2);
+    assert.equal(bad.status, 200);
+    assert.equal(bad.json.ok, false);
+    assert.equal(failing.calls.length, 1);
+    /* Sin sesión: 401 como hoy (CB-12). */
+    assert.equal((await post('/api/auth/resend-verification', {})).status, 401);
+  });
+
+  test('AC-03 borde: el límite es por usuario (A agotado no bloquea a B)', async () => {
+    await boot();
+    const a = sessionCookie((await register()).headers);
+    const b = sessionCookie((await register({ email: 'bruno@correo.cl', name: 'Bruno' })).headers);
+    assert.equal((await post('/api/auth/resend-verification', {}, a)).status, 200);
+    assert.equal((await post('/api/auth/resend-verification', {}, a)).status, 429, 'A agotado');
+    const rb = await post('/api/auth/resend-verification', {}, b);
+    assert.equal(rb.status, 200, 'B no queda bloqueado por A');
+    assert.equal(rb.json.ok, true);
+  });
+
+  test('S10 el mailer real (Resend fallando) nunca escribe el correo completo en el log', async () => {
+    const out = [];
+    const log = { log: (...x) => out.push(x.join(' ')), warn: (...x) => out.push(x.join(' ')), error: (...x) => out.push(x.join(' ')) };
+    const resendClient = { emails: { send: async () => ({ data: null, error: { message: 'You can only send testing emails to your own email address' } }) } };
+    const m = createMailer({ env: { RESEND_API_KEY: 're_fake_123', MAIL_FROM: 'WS Style <reservas@ricorp.cl>' }, logger: log, resendClient });
+    assert.equal(m.mode, 'resend');
+    const r = await m.send({ to: 'camila@correo.cl', subject: 'Confirma tu correo · WS Style', text: 'x', html: '<p>x</p>' });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /only send testing emails/);
+    const line = out.find((l) => l.includes('[mail] error'));
+    assert.ok(line, 'registra el fallo');
+    assert.match(line, /ca\*\*\*@correo\.cl/);
+    assert.ok(!out.some((l) => l.includes('camila@correo.cl')), 'sin el correo completo');
+    /* Mismo contrato si el SDK lanza (red caída). */
+    out.length = 0;
+    const thrower = createMailer({ env: { RESEND_API_KEY: 're_fake_123', MAIL_FROM: 'WS Style <reservas@ricorp.cl>' }, logger: log, resendClient: { emails: { send: async () => { throw new Error('ECONNRESET'); } } } });
+    assert.equal((await thrower.send({ to: 'camila@correo.cl', subject: 's', text: 'x' })).ok, false);
+    assert.ok(out.length > 0 && !out.some((l) => l.includes('camila@correo.cl')));
+  });
+
+  test('SPEC-72: un correo de cuenta que falla en el mailer real deja UNA sola línea de error (con tipo y modo)', async () => {
+    const resendClient = { emails: { send: async () => ({ data: null, error: { message: 'You can only send testing emails to your own email address' } }) } };
+    await boot({ mailer: createMailer({ env: { RESEND_API_KEY: 're_fake_123', MAIL_FROM: 'WS Style <reservas@ricorp.cl>' }, logger, resendClient }) });
+    const r = await register();
+    assert.equal(r.json.verificationSent, false);
+    const mailErrors = errors().filter((l) => l.includes('[mail]'));
+    assert.equal(mailErrors.length, 1, JSON.stringify(mailErrors));
+    assert.match(mailErrors[0], /verify_email/);
+    assert.match(mailErrors[0], /\(resend\)/);
+    assert.match(mailErrors[0], /ca\*\*\*@correo\.cl/);
+  });
+
+  test('SPEC-72: el log de dry-run enmascara el destinatario', async () => {
+    const out = [];
+    const m = createMailer({ env: { MAIL_DRY_RUN: '1' }, logger: { log: (x) => out.push(x), error: (x) => out.push(x), warn: (x) => out.push(x) } });
+    await m.send({ to: 'camila@correo.cl', subject: 'Confirma tu correo · WS Style', text: 'x' });
+    assert.equal(m.outbox[0].to, 'camila@correo.cl', 'el outbox de pruebas sí guarda el destinatario');
+    assert.ok(out.some((l) => l.includes('ca***@correo.cl')));
+    assert.ok(!out.some((l) => l.includes('camila@correo.cl')));
+  });
+
+  test('SPEC-72: el limitador de reenvío suelta la memoria del usuario cuando vence su ventana', () => {
+    const clock = { now: 0 };
+    const lim = createResendLimiter({ gapMs: MIN, max: 5, windowMs: HOUR }, () => clock.now);
+    lim.hit('a');
+    assert.equal(lim.blocked('a'), true);
+    assert.equal(lim.size(), 1);
+    clock.now += HOUR + 1;
+    assert.equal(lim.blocked('a'), false);
+    assert.equal(lim.size(), 0);
+  });
+
+  test('AC-04 /api/health dice mailerSandbox sin exponer el remitente', async () => {
+    const cases = [
+      [{ RESEND_API_KEY: 're_fake_123' }, true],
+      [{ RESEND_API_KEY: 're_fake_123', MAIL_FROM: 'WS Style <onboarding@resend.dev>' }, true],
+      [{ RESEND_API_KEY: 're_fake_123', MAIL_FROM: 'WS Style <reservas@ricorp.cl>' }, false],
+      [{ SMTP_HOST: '127.0.0.1', SMTP_PORT: '1025', MAIL_FROM: 'WS Style <onboarding@resend.dev>' }, false],
+      [{ MAIL_DRY_RUN: '1', RESEND_API_KEY: 're_fake_123' }, false],
+    ];
+    for (const [env, expected] of cases) {
+      await boot({ mailer: createMailer({ env, logger: silent }) });
+      const r = await api(ctx.base, 'GET', '/api/health');
+      assert.equal(r.status, 200);
+      assert.equal(r.json.mailerSandbox, expected, JSON.stringify(env));
+      const body = JSON.stringify(r.json);
+      for (const secret of ['resend.dev', 'ricorp.cl', 'onboarding', 'reservas', 're_fake_123']) assert.ok(!body.includes(secret), `${secret} no sale en /api/health`);
+    }
+  });
+
+  test('AC-05 createMailer avisa al arrancar con el remitente de prueba de Resend (una vez)', () => {
+    const warns = [];
+    const log = { log() {}, error() {}, warn: (m) => warns.push(m) };
+    const m = createMailer({ env: { RESEND_API_KEY: 're_fake_123', MAIL_FROM: 'WS Style <onboarding@resend.dev>' }, logger: log });
+    assert.equal(m.sandbox, true);
+    assert.equal(warns.length, 1);
+    assert.match(warns[0], /MAIL_FROM usa el remitente de prueba de Resend/);
+    assert.ok(!warns[0].includes('re_fake_123'));
+    warns.length = 0;
+    const ok = createMailer({ env: { RESEND_API_KEY: 're_fake_123', MAIL_FROM: 'WS Style <reservas@ricorp.cl>' }, logger: log });
+    assert.equal(ok.sandbox, false);
+    assert.equal(warns.length, 0);
+    createMailer({ env: { MAIL_DRY_RUN: '1' }, logger: log });
+    createMailer({ env: { SMTP_HOST: '127.0.0.1' }, logger: log });
+    assert.equal(warns.length, 0, 'dry-run y smtp-local no avisan (CB-11)');
+  });
+
+  test('AC-06 email-status de una cuenta solo con Google → exists sin contraseña', async () => {
+    await boot();
+    await User.create({ email: 'diego@gmail.com', name: 'Diego', roles: ['client'], emailVerified: true, identities: [{ provider: 'google', providerUserId: 'g-123' }] });
+    const r = await post('/api/auth/email-status', { email: 'Diego@Gmail.com' });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { exists: true, hasPassword: false });
   });
 });

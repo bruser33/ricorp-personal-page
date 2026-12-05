@@ -3,27 +3,40 @@ import { ApiError, auth, type User } from './api';
 
 export type SessionStatus = 'loading' | 'ready' | 'offline';
 
-// Sesión del cliente (cookie httpOnly; el front solo pregunta /api/auth/me). 401 = sin sesión, no es un error.
+export interface SessionSnapshot { status: 'ready' | 'offline'; user: User | null; facebook: boolean; google: boolean }
+
+/* SPEC-72 AC-11: lee la sesión esperando a que despierte la agenda (hasta 90 s). 401 = sin sesión, no es un error. */
+export async function readSession(onWaking?: () => void): Promise<SessionSnapshot> {
+  try {
+    const [me, cfg] = await Promise.all([
+      auth.me(onWaking).catch((e) => { if (e instanceof ApiError && e.status === 401) return null; throw e; }),
+      auth.config(onWaking).catch(() => ({ facebook: false, google: false })),
+    ]);
+    return { status: 'ready', user: me, facebook: Boolean(cfg.facebook), google: Boolean(cfg.google) };
+  } catch {
+    return { status: 'offline', user: null, facebook: false, google: false };
+  }
+}
+
+// Sesión del cliente (cookie httpOnly; el front solo pregunta /api/auth/me). `waking` = la agenda está despertando.
 export function useSession() {
   const [user, setUser] = useState<User | null>(null);
   const [status, setStatus] = useState<SessionStatus>('loading');
   const [facebook, setFacebook] = useState(false);
   const [google, setGoogle] = useState(false);
+  const [waking, setWaking] = useState(false);
   const refresh = useCallback(async () => {
-    try {
-      const [me, cfg] = await Promise.all([
-        auth.me().catch((e) => { if (e instanceof ApiError && e.status === 401) return null; throw e; }),
-        auth.config().catch(() => ({ facebook: false, google: false })),
-      ]);
-      setUser(me);
-      setFacebook(cfg.facebook);
-      setGoogle(Boolean(cfg.google));
-      setStatus('ready');
-      return me;
-    } catch {
-      setStatus('offline');
-      return null;
+    // [Reintentar] tras "La agenda no responde": vuelve a "Cargando…" mientras espera (puede tardar).
+    setStatus((s) => (s === 'offline' ? 'loading' : s));
+    const snap = await readSession(() => setWaking(true));
+    setWaking(false);
+    if (snap.status === 'ready') {
+      setUser(snap.user);
+      setFacebook(snap.facebook);
+      setGoogle(snap.google);
     }
+    setStatus(snap.status);
+    return snap.user;
   }, []);
   useEffect(() => {
     let alive = true;
@@ -35,7 +48,7 @@ export function useSession() {
     await auth.logout().catch(() => {});
     setUser(null);
   }, []);
-  return { user, setUser, status, facebook, google, refresh, logout };
+  return { user, setUser, status, waking, facebook, google, refresh, logout };
 }
 
 /* Lee y limpia de la URL los parámetros con que vuelve el inicio con Facebook (?fb=…) o con Google (?gg=…, SPEC-38),

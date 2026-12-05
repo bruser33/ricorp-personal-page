@@ -5,10 +5,11 @@
 import { Resend } from 'resend';
 import nodemailer from 'nodemailer';
 
-export function createMailer({ env = process.env, logger = console } = {}) {
+/* `resendClient`: para pruebas (borde HTTP de Resend, servicio externo); por defecto el SDK real. */
+export function createMailer({ env = process.env, logger = console, resendClient = null } = {}) {
   const forceDry = ['1', 'true'].includes(String(env.MAIL_DRY_RUN || '').toLowerCase());
   const from = env.MAIL_FROM || env.CONTACT_FROM || 'WS Style <onboarding@resend.dev>';
-  const resend = !forceDry && env.RESEND_API_KEY ? new Resend(env.RESEND_API_KEY) : null;
+  const resend = !forceDry && env.RESEND_API_KEY ? resendClient || new Resend(env.RESEND_API_KEY) : null;
   const smtpPass = (env.SMTP_PASS || '').replace(/\s+/g, '');
   /* Buzón local (SPEC-36): Mailpit/MailHog escuchan SMTP sin TLS ni auth (p.ej. localhost:1025)
      y muestran los correos en su web. Si además vienen SMTP_USER/SMTP_PASS se usan como auth. */
@@ -31,6 +32,15 @@ export function createMailer({ env = process.env, logger = console } = {}) {
       : null;
   const mode = resend ? 'resend' : local ? 'smtp-local' : smtp ? 'smtp' : 'dry-run';
   const outbox = [];
+  /* SPEC-72: el remitente de prueba de Resend solo entrega al dueño de la cuenta Resend; a cualquier otro
+     destinatario responde error. Se avisa al arrancar y /api/health lo expone como booleano (sin la dirección). */
+  const sandbox = mode === 'resend' && /@resend\.dev>?\s*$/i.test(String(from).trim());
+  if (sandbox) {
+    (logger.warn ?? logger.log).call(
+      logger,
+      '[mail] MAIL_FROM usa el remitente de prueba de Resend: solo llega al dueño de la cuenta Resend. Configura MAIL_FROM con un dominio verificado.',
+    );
+  }
 
   async function send({ to, subject, text, html, template }) {
     if (!to) return { ok: false, status: 'failed', error: 'no recipient' };
@@ -38,7 +48,7 @@ export function createMailer({ env = process.env, logger = console } = {}) {
     if (mode === 'dry-run') {
       outbox.push({ to, subject, text, html, template, at: new Date() });
       /* Nunca el cuerpo completo en el log: puede llevar links de un solo uso. */
-      logger.log(`[mail] dry-run → ${to} · ${subject}`);
+      logger.log(`[mail] dry-run → ${maskEmail(to)} · ${subject}`);
       return { ok: true, status: 'dry-run' };
     }
     try {
@@ -50,10 +60,20 @@ export function createMailer({ env = process.env, logger = console } = {}) {
       }
       return { ok: true, status: 'sent' };
     } catch (err) {
-      logger.error(`[mail] error → ${to} · ${subject}: ${err.message}`);
-      return { ok: false, status: 'failed', error: err.message };
+      /* Una sola línea por fallo: plantilla, destinatario enmascarado, modo y motivo. `logged` evita que quien
+         llama la repita (SPEC-72). */
+      logger.error(`[mail] error ${template || '-'} → ${maskEmail(to)} (${mode}) · ${subject}: ${err.message}`);
+      return { ok: false, status: 'failed', error: err.message, logged: true };
     }
   }
 
-  return { send, outbox, mode };
+  return { send, outbox, mode, sandbox };
+}
+
+/* "camila@correo.cl" → "ca***@correo.cl": los logs dicen a quién sin guardar el correo completo. */
+export function maskEmail(email) {
+  const s = String(email || '');
+  const at = s.lastIndexOf('@');
+  if (at < 0) return s ? `${s.slice(0, 2)}***` : '(sin correo)';
+  return `${s.slice(0, Math.min(2, at))}***${s.slice(at)}`;
 }

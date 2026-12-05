@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import BookingPage from './pages/BookingPage';
+import BookingPage, { BookingWelcome, EmailPendingNotice } from './pages/BookingPage';
 import type { AgendaCtx } from './ctx';
 import type { User } from './api';
 
@@ -52,5 +52,39 @@ describe('puerta de sesión de la reserva', () => {
     const html = renderToStaticMarkup(<BookingPage ctx={ctx(session(client))} />);
     expect(html).not.toContain('data-gate');
     expect(html).toContain('Cargando la agenda…');
+  });
+});
+
+// SPEC-72 AC-07: el paso de cuenta de la reserva usa el mismo aviso honesto que /wstyle/cuenta/.
+describe('puerta de la reserva · aviso de cuenta creada', () => {
+  it('cargando con la agenda despertando → "Despertando la agenda…"', () => {
+    const html = renderToStaticMarkup(<BookingPage ctx={ctx(session(null, { status: 'loading', waking: true } as Partial<AgendaCtx['session']>))} />);
+    expect(html).toContain('Despertando la agenda… puede tardar hasta un minuto.');
+  });
+  it('verificationSent false → "no pudimos enviarte el correo" + [Reenviar el correo]; true → "Te enviamos un correo…"', () => {
+    const no = renderToStaticMarkup(<BookingWelcome welcome={{ name: 'Camila', created: true, verificationSent: false }} email="camila@correo.cl" whatsapp={null} />);
+    expect(no).toContain('no pudimos enviarte el correo de confirmación');
+    expect(no).toContain('Reenviar el correo');
+    expect(no).not.toContain('Te enviamos un correo');
+    const yes = renderToStaticMarkup(<BookingWelcome welcome={{ name: 'Camila', created: true, verificationSent: true }} email="camila@correo.cl" whatsapp={null} />);
+    expect(yes).toContain('Te enviamos un correo para confirmar tu email');
+    const back = renderToStaticMarkup(<BookingWelcome welcome={{ name: 'Camila', created: false }} email="camila@correo.cl" whatsapp={null} />);
+    expect(back).toContain('Hola de nuevo, Camila.');
+  });
+});
+
+// Revisión (pre-existente): "Aún no confirmas tu correo" se oculta solo cuando la bienvenida es de cuenta NUEVA (esa ya
+// trae su propio aviso); con "Hola de nuevo" la persona sin confirmar igual tiene que verlo.
+describe('aviso "Aún no confirmas tu correo" en la reserva', () => {
+  const pending: User = { ...client, emailVerified: false };
+  it('login de vuelta (welcome no created) → se muestra', () => {
+    const html = renderToStaticMarkup(<EmailPendingNotice user={pending} welcome={{ name: 'Ana', created: false }} whatsapp={null} />);
+    expect(html).toContain('Aún no confirmas tu correo');
+    expect(html).toContain('Reenviar el correo');
+  });
+  it('sin bienvenida → se muestra; cuenta recién creada → no (la bienvenida ya lo dice); verificado → no', () => {
+    expect(renderToStaticMarkup(<EmailPendingNotice user={pending} welcome={null} whatsapp={null} />)).toContain('Aún no confirmas tu correo');
+    expect(renderToStaticMarkup(<EmailPendingNotice user={pending} welcome={{ name: 'Ana', created: true, verificationSent: false }} whatsapp={null} />)).toBe('');
+    expect(renderToStaticMarkup(<EmailPendingNotice user={client} welcome={null} whatsapp={null} />)).toBe('');
   });
 });

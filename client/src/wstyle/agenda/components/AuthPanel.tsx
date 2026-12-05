@@ -1,22 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { ApiError, auth, type User } from '../api';
+import { ApiError, auth, registerAccount, WAKING_TEXT, type User } from '../api';
+import { createPasswordView, viewAfterEmailStatus, type AuthView } from '../accountFlow';
 import { clMobile, fieldMessage, isEmail, weakPassword } from '../util';
 import { Field, Notice, PasswordField } from './ui';
 import { PRIVACY_URL, TERMS_URL } from '../../links';
 
 // `fb` = resultado de la vuelta (ok | nuevo | vincular | email | error | no_disponible); `provider` = de dónde volvió.
 export interface FacebookReturn { fb: string; provider?: 'facebook' | 'google'; t: string | null; email: string | null; name?: string | null }
-
-type View =
-  | { k: 'email' }
-  | { k: 'register' }
-  | { k: 'login'; notice?: string }
-  | { k: 'forgot' }
-  | { k: 'forgot_sent' }
-  | { k: 'fb_link'; token: string; email: string }
-  | { k: 'gg_link'; token: string; email: string }
-  | { k: 'fb_email'; token: string }
-  | { k: 'check_email' };
 
 const FB_MESSAGES: Record<string, string> = {
   error: 'No se completó el inicio con Facebook. Puedes intentarlo de nuevo o usar tu correo.',
@@ -28,6 +18,8 @@ const GG_MESSAGES: Record<string, string> = {
   no_disponible: 'El inicio con Google aún no está disponible. Usa tu correo.',
   // SPEC-38: la cuenta de ese correo no estaba verificada → se confirma por correo antes de vincular Google.
   revisa_correo: 'Ese correo ya tiene una cuenta sin confirmar. Te enviamos un link para confirmar que es tuyo y vincular Google; ábrelo y vuelve a entrar con Google.',
+  // SPEC-72 RN-02: el link no salió → no se afirma el envío.
+  correo_no_enviado: 'Ese correo ya tiene una cuenta sin confirmar, pero no pudimos enviarte el link para vincular Google. Inténtalo de nuevo en unos minutos o escríbenos por WhatsApp.',
 };
 
 interface Props {
@@ -35,34 +27,41 @@ interface Props {
   google?: boolean;                         // SPEC-38: "Continuar con Google" (si el server lo tiene configurado)
   returnTo: string;                         // a dónde vuelve Facebook (con la selección en la URL)
   fbReturn?: FacebookReturn | null;         // lo que trajo la URL al volver de Facebook
-  onAuthed: (user: User, info: { created: boolean; verificationSent?: boolean }) => void;
+  // verificationSent: null/undefined = no se sabe si salió el correo (RN-06 de SPEC-72).
+  onAuthed: (user: User, info: { created: boolean; verificationSent?: boolean | null }) => void;
   beforeFacebook?: () => void;              // guardar la selección antes de salir del sitio (Facebook o Google)
   title?: string;
   facebookUrl?: string;                     // otro inicio con Facebook (p.ej. el del registro de barbero)
+  whatsapp?: string | null;                 // SPEC-72: salida por WhatsApp si el correo no llega
+  initialView?: AuthView;                   // abrir directo en un paso (pruebas)
+  initialEmail?: string;
 }
 
 // Registro / inicio de sesión del cliente (flujos A, B y C de SPEC-32), igual dentro de la reserva y en /cuenta/.
 // Email primero; según exista o no la cuenta, "Entrar" o "Crear cuenta". Facebook y Google (SPEC-38) si están
 // configurados en el server. Sin Instagram (RN-25 de SPEC-32).
-export default function AuthPanel({ facebook, google = false, returnTo, fbReturn, onAuthed, beforeFacebook, title = '¿Cuál es tu correo?', facebookUrl }: Props) {
+export default function AuthPanel({ facebook, google = false, returnTo, fbReturn, onAuthed, beforeFacebook, title = '¿Cuál es tu correo?', facebookUrl, whatsapp = null, initialView, initialEmail }: Props) {
   const fromGoogle = fbReturn?.provider === 'google';
-  const [view, setView] = useState<View>(() => {
+  const [view, setView] = useState<AuthView>(() => {
     if (fbReturn?.fb === 'vincular' && fbReturn.t) return { k: fromGoogle ? 'gg_link' : 'fb_link', token: fbReturn.t, email: fbReturn.email ?? '' };
     if (!fromGoogle && fbReturn?.fb === 'email' && fbReturn.t) return { k: 'fb_email', token: fbReturn.t };
-    return { k: 'email' };
+    return initialView ?? { k: 'email' };
   });
   const [fbNotice] = useState(() => (fbReturn ? (fromGoogle ? GG_MESSAGES : FB_MESSAGES)[fbReturn.fb] ?? null : null));
-  const [email, setEmail] = useState(fbReturn?.fb === 'vincular' ? fbReturn.email ?? '' : '');
+  const [email, setEmail] = useState(fbReturn?.fb === 'vincular' ? fbReturn.email ?? '' : initialEmail ?? '');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // SPEC-72: la agenda está despertando (Render free) → el botón ocupado lo dice.
+  const [waking, setWaking] = useState(false);
+  const onWaking = () => setWaking(true);
 
   // Al corregir un campo, su error se va (no queda un aviso viejo junto a un dato ya válido).
   const edit = (k: string, set: (v: string) => void) => (v: string) => { set(v); setErrors((e) => (e[k] ? { ...e, [k]: undefined } : e)); };
-  const go = (v: View) => { setView(v); setErrors({}); setFormError(null); setPassword(''); };
+  const go = (v: AuthView) => { setView(v); setErrors({}); setFormError(null); setPassword(''); };
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -77,6 +76,7 @@ export default function AuthPanel({ facebook, google = false, returnTo, fbReturn
       } else setFormError('Algo salió mal. Inténtalo de nuevo.');
     } finally {
       setBusy(false);
+      setWaking(false);
     }
   }
 
@@ -84,8 +84,7 @@ export default function AuthPanel({ facebook, google = false, returnTo, fbReturn
     e.preventDefault();
     if (!isEmail(email)) return setErrors({ email: fieldMessage('invalid_email') });
     run(async () => {
-      const st = await auth.emailStatus(email.trim());
-      go(st.exists ? { k: 'login' } : { k: 'register' });
+      go(viewAfterEmailStatus(await auth.emailStatus(email.trim(), onWaking)));
     });
   }
 
@@ -99,7 +98,8 @@ export default function AuthPanel({ facebook, google = false, returnTo, fbReturn
     if (Object.values(errs).some(Boolean)) return;
     run(async () => {
       try {
-        const r = await auth.register({ email: email.trim(), name, phone, password });
+        // RN-06: si un intento se perdió y el reintento choca con "ya existe", registerAccount entra con la misma clave.
+        const r = await registerAccount({ email: email.trim(), name, phone, password }, onWaking);
         onAuthed(r.user, { created: true, verificationSent: r.verificationSent });
       } catch (err) {
         // CB-19: el email ya tiene cuenta → a "Entrar".
@@ -114,7 +114,7 @@ export default function AuthPanel({ facebook, google = false, returnTo, fbReturn
     if (!password) return setErrors({ password: fieldMessage('required') });
     run(async () => {
       try {
-        onAuthed(await auth.login(email.trim(), password), { created: false });
+        onAuthed(await auth.login(email.trim(), password, onWaking), { created: false });
       } catch (err) {
         if (err instanceof ApiError && (err.status === 401 || err.status === 429)) return setErrors({ password: err.message });
         throw err;
@@ -125,7 +125,7 @@ export default function AuthPanel({ facebook, google = false, returnTo, fbReturn
   function submitForgot(e: FormEvent) {
     e.preventDefault();
     if (!isEmail(email)) return setErrors({ email: fieldMessage('invalid_email') });
-    run(async () => { await auth.forgot(email.trim()); go({ k: 'forgot_sent' }); });
+    run(async () => { await auth.forgot(email.trim(), onWaking); go({ k: 'forgot_sent' }); });
   }
 
   function submitFbLink(e: FormEvent) {
@@ -152,8 +152,8 @@ export default function AuthPanel({ facebook, google = false, returnTo, fbReturn
     if (Object.values(errs).some(Boolean)) return;
     run(async () => {
       const r = await auth.fbComplete(view.token, email.trim(), phone);
-      if (r.user) onAuthed(r.user, { created: true, verificationSent: true });
-      else go({ k: 'check_email' });
+      if (r.user) onAuthed(r.user, { created: true, verificationSent: r.verificationSent });
+      else go({ k: 'check_email', linkSent: r.linkSent });
     });
   }
 
@@ -175,18 +175,24 @@ export default function AuthPanel({ facebook, google = false, returnTo, fbReturn
       Continuar con Google
     </a>
   );
+  const hasSocial = Boolean(googleButton || facebookButton);
+  const waLink = whatsapp && <> <a href={whatsapp} target="_blank" rel="noopener">Escribir por WhatsApp</a></>;
+  // Botón ocupado: a los 2,5 s sin respuesta dice que la agenda está despertando (SPEC-72 RN-07).
+  const label = (text: string) => (busy && waking ? WAKING_TEXT : text);
   const socialButtons = (googleButton || facebookButton) && <><p className="ag-or"><span>o</span></p>{googleButton}{facebookButton}</>;
 
   return (
     <div className="ag-auth">
-      {fbNotice && view.k === 'email' && <Notice tone="error">{fbNotice}</Notice>}
+      {fbNotice && view.k === 'email' && (
+        <Notice tone="error">{fbNotice}{fbReturn?.fb === 'correo_no_enviado' && waLink}</Notice>
+      )}
       {formError && <Notice tone="error">{formError}</Notice>}
 
       {view.k === 'email' && (
         <form onSubmit={submitEmail} noValidate>
           <h3 className="ag-h3">{title}</h3>
           <Field label="Email" type="email" autoComplete="email" inputMode="email" value={email} onChange={edit('email', setEmail)} error={errors.email} />
-          <button className="btn btn--primary ag-wide" disabled={busy}>Continuar con email</button>
+          <button className="btn btn--primary ag-wide" disabled={busy}>{label('Continuar con email')}</button>
           {socialButtons}
           <p className="ag-fine">Al continuar aceptas los <a href={TERMS_URL}>Términos</a> y la <a href={PRIVACY_URL}>Política de privacidad</a>.</p>
         </form>
@@ -200,7 +206,7 @@ export default function AuthPanel({ facebook, google = false, returnTo, fbReturn
           <Field label="Celular" type="tel" autoComplete="tel" inputMode="tel" placeholder="+56 9 1234 5678" value={phone} onChange={edit('phone', setPhone)} error={errors.phone} />
           <PasswordField label="Contraseña" autoComplete="new-password" value={password} onChange={edit('password', setPassword)} error={errors.password}
             hint="Mínimo 8 caracteres, con al menos una letra y un número." />
-          <button className="btn btn--primary ag-wide" disabled={busy}>Crear cuenta</button>
+          <button className="btn btn--primary ag-wide" disabled={busy}>{label('Crear cuenta')}</button>
         </form>
       )}
 
@@ -211,22 +217,45 @@ export default function AuthPanel({ facebook, google = false, returnTo, fbReturn
           <p className="ag-muted">Usando <strong>{email}</strong> · <button type="button" className="ag-link" onClick={() => go({ k: 'email' })}>cambiar</button></p>
           <PasswordField label="Contraseña" autoComplete="current-password" value={password} onChange={edit('password', setPassword)} error={errors.password} />
           <p><button type="button" className="ag-link" onClick={() => go({ k: 'forgot' })}>¿Olvidaste tu contraseña?</button></p>
-          <button className="btn btn--primary ag-wide" disabled={busy}>Entrar</button>
+          <button className="btn btn--primary ag-wide" disabled={busy}>{label('Entrar')}</button>
         </form>
+      )}
+
+      {view.k === 'social' && (
+        <div data-auth-step="social">
+          {hasSocial ? (
+            <>
+              <h3 className="ag-h3">Esta cuenta entra con Google o Facebook.</h3>
+              <p className="ag-muted">Con <strong>{email}</strong></p>
+              {googleButton}{facebookButton}
+              <p className="ag-muted">¿Prefieres usar contraseña? <button type="button" className="ag-link" onClick={() => go(createPasswordView())}>Crear una contraseña</button> · <button type="button" className="ag-link" onClick={() => go({ k: 'email' })}>Usar otro correo</button></p>
+            </>
+          ) : (
+            <>
+              <h3 className="ag-h3">Tu cuenta no tiene contraseña todavía.</h3>
+              <p className="ag-muted">Con <strong>{email}</strong></p>
+              <button type="button" className="btn btn--primary ag-wide" onClick={() => go(createPasswordView())}>Crear una contraseña</button>
+              <p><button type="button" className="ag-link" onClick={() => go({ k: 'email' })}>Usar otro correo</button></p>
+            </>
+          )}
+        </div>
       )}
 
       {view.k === 'forgot' && (
         <form onSubmit={submitForgot} noValidate>
-          <h3 className="ag-h3">Recuperar contraseña</h3>
-          <p className="ag-muted">Te enviaremos un link para crear una contraseña nueva.</p>
+          <h3 className="ag-h3">{view.create ? 'Crear una contraseña' : 'Recuperar contraseña'}</h3>
+          <p className="ag-muted">{view.create ? 'Te enviaremos un link para crear tu contraseña.' : 'Te enviaremos un link para crear una contraseña nueva.'}</p>
           <Field label="Email" type="email" autoComplete="email" value={email} onChange={edit('email', setEmail)} error={errors.email} />
-          <button className="btn btn--primary ag-wide" disabled={busy}>Enviar link</button>
-          <p><button type="button" className="ag-link" onClick={() => go({ k: 'login' })}>Volver</button></p>
+          <button className="btn btn--primary ag-wide" disabled={busy}>{label('Enviar link')}</button>
+          <p><button type="button" className="ag-link" onClick={() => go(view.create ? { k: 'email' } : { k: 'login' })}>Volver</button></p>
         </form>
       )}
       {view.k === 'forgot_sent' && (
         <div>
-          <Notice tone="ok">Si existe una cuenta con ese correo, te enviamos un link.</Notice>
+          <Notice tone="ok">
+            Si existe una cuenta con ese correo, te enviamos un link.{' '}
+            Si no llega en unos minutos, revisa spam o escríbenos por {whatsapp ? <a href={whatsapp} target="_blank" rel="noopener">WhatsApp</a> : 'WhatsApp'}.
+          </Notice>
           <p><button type="button" className="ag-link" onClick={() => go({ k: 'login' })}>Volver a entrar</button></p>
         </div>
       )}
@@ -262,7 +291,13 @@ export default function AuthPanel({ facebook, google = false, returnTo, fbReturn
         </form>
       )}
 
-      {view.k === 'check_email' && (
+      {view.k === 'check_email' && view.linkSent === false && (
+        <div>
+          <Notice tone="error">Ese correo ya tiene una cuenta, pero no pudimos enviarte el link para vincular Facebook. Inténtalo de nuevo en unos minutos o escríbenos por WhatsApp.{waLink}</Notice>
+          {facebookButton}
+        </div>
+      )}
+      {view.k === 'check_email' && view.linkSent !== false && (
         <Notice tone="ok">Ese correo ya tiene una cuenta. Te enviamos un link para confirmar que es tuyo y vincular Facebook. Ábrelo y vuelve a entrar con Facebook.</Notice>
       )}
     </div>

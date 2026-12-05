@@ -1,9 +1,10 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { groupByCategory } from '../../content';
-import { agenda, API_BASE, ApiError, auth, giftCards, type Appointment, type Catalog, type DepositPreview, type Quote, type Slot } from '../api';
+import { agenda, API_BASE, ApiError, auth, giftCards, WAKING_TEXT, type Appointment, type Catalog, type DepositPreview, type Quote, type Slot, type User } from '../api';
 import { DepositNotice } from '../components/DepositBox';
 import type { AgendaCtx } from '../ctx';
 import AuthPanel from '../components/AuthPanel';
+import { ResendVerification, WelcomeNotice } from '../components/AccountMail';
 import PriceBreakdown from '../components/PriceBreakdown';
 import { giftCoverage, NO_FEES, pct, quote as priceQuote, withGiftCard, type GiftCardInfo } from '../pricing';
 import Calendar, { TimeChips } from '../components/Calendar';
@@ -21,6 +22,20 @@ import {
 type Step = 1 | 2 | 3 | 4 | 5;
 const STEPS = ['Servicio', 'Día y hora', 'Dónde', 'Confirmar y pagar'];
 const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
+
+/* SPEC-72: aviso al entrar desde la puerta de la reserva. Cuenta nueva → mismo aviso honesto que /wstyle/cuenta/. */
+export type BookingWelcomeState = { name: string; created: boolean; verificationSent?: boolean | null };
+export function BookingWelcome({ welcome, email, whatsapp }: { welcome: BookingWelcomeState; email: string | null; whatsapp: string | null }) {
+  if (!welcome.created) return <Notice tone="ok">{`Hola de nuevo, ${welcome.name}.`}</Notice>;
+  return <WelcomeNotice name={welcome.name} verificationSent={welcome.verificationSent} email={email} whatsapp={whatsapp} />;
+}
+
+/* "Aún no confirmas tu correo" en el paso 4. Se oculta solo si la bienvenida es de cuenta nueva (esa ya trae el aviso y
+   su [Reenviar el correo]); con "Hola de nuevo" se muestra igual. */
+export function EmailPendingNotice({ user, welcome, whatsapp }: { user: User; welcome: BookingWelcomeState | null; whatsapp: string | null }) {
+  if (user.emailVerified || welcome?.created) return null;
+  return <Notice>Aún no confirmas tu correo. Puedes agendar igual. <ResendVerification email={user.email} whatsapp={whatsapp} /></Notice>;
+}
 
 function initialSelection(): Selection {
   // La URL manda (vuelta de Facebook, link desde la landing ?servicio= / ?barbero=); lo demás sale del sessionStorage.
@@ -63,7 +78,7 @@ export default function BookingPage({ ctx }: { ctx: AgendaCtx }) {
   const [payPick, setPayPick] = useState<'local' | 'online' | null>(null);
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [welcome, setWelcome] = useState<string | null>(null);
+  const [welcome, setWelcome] = useState<BookingWelcomeState | null>(null);
   const [gateNotice, setGateNotice] = useState<string | null>(null);
   const [done, setDone] = useState<{ appt: Appointment; mailOk?: boolean } | null>(null);
   const [redirecting, setRedirecting] = useState(false);
@@ -332,7 +347,7 @@ export default function BookingPage({ ctx }: { ctx: AgendaCtx }) {
 
   // ─── Render
   // SPEC-38 RN-01: puerta de sesión. Sin cuenta (o sin perfil de cliente) no se muestran los pasos.
-  if (session.status === 'loading') return <Shell user={null} current="reservar"><h1 className="ag-h1">Reserva tu hora</h1><Spinner label="Cargando…" /></Shell>;
+  if (session.status === 'loading') return <Shell user={null} current="reservar"><h1 className="ag-h1">Reserva tu hora</h1><Spinner label={session.waking ? WAKING_TEXT : 'Cargando…'} /></Shell>;
   if (session.status === 'offline') return <Shell user={null} current="reservar"><h1 className="ag-h1">Reserva tu hora</h1><Unavailable whatsapp={whatsapp} onRetry={() => session.refresh()} /></Shell>;
   if (!user || !user.roles.includes('client')) {
     const gateReturn = espera ? `/wstyle/reservar/?espera=${encodeURIComponent(espera)}` : `/wstyle/reservar/?${selectionToQuery(sel)}`.replace(/\?$/, '');
@@ -343,14 +358,14 @@ export default function BookingPage({ ctx }: { ctx: AgendaCtx }) {
           {!user ? (
             <>
               <Notice tone={gateNotice ? 'error' : undefined}>{gateNotice ?? 'Para agendar, primero entra a tu cuenta. Es un minuto y tu selección se mantiene.'}</Notice>
-              <AuthPanel facebook={session.facebook} google={session.google} returnTo={gateReturn} fbReturn={fbReturn} beforeFacebook={() => saveSelection(sel)}
+              <AuthPanel facebook={session.facebook} google={session.google} returnTo={gateReturn} fbReturn={fbReturn} beforeFacebook={() => saveSelection(sel)} whatsapp={whatsapp}
                 title="Entra o crea tu cuenta"
                 onAuthed={(u, info) => {
                   authedInFlow.current = true;
                   session.setUser(u);
                   setSubmitError(null);
                   setGateNotice(null);
-                  setWelcome(info.created ? `¡Listo, ${u.name.split(' ')[0]}! Te enviamos un correo para confirmar tu email.` : `Hola de nuevo, ${u.name.split(' ')[0]}.`);
+                  setWelcome({ name: u.name.split(' ')[0], created: info.created, verificationSent: info.verificationSent });
                 }} />
             </>
           ) : (
@@ -392,12 +407,13 @@ export default function BookingPage({ ctx }: { ctx: AgendaCtx }) {
           </li>
         ))}
       </ol>
+      {/* Un solo aviso de bienvenida para todo el asistente (un solo [Reenviar el correo] con su resultado). */}
+      {welcome && <BookingWelcome welcome={welcome} email={user.email} whatsapp={whatsapp} />}
       <div className="ag-layout">
         <section className="ag-card ag-stepcard" aria-labelledby="ag-step-title">
           {step === 1 && (
             <>
               <h2 className="ag-h2" id="ag-step-title" tabIndex={-1} ref={heading}>Servicio y barbero</h2>
-              {welcome && <Notice tone="ok">{welcome}</Notice>}
               <fieldset className="ag-options">
                 <legend>¿Qué te hacemos?</legend>
                 {/* SPEC-51: agrupados por categoría (mismo orden y nota que la carta de la landing). */}
@@ -519,12 +535,9 @@ export default function BookingPage({ ctx }: { ctx: AgendaCtx }) {
           {step === 4 && (
             <>
               <h2 className="ag-h2" id="ag-step-title" tabIndex={-1} ref={heading}>Confirmar y pagar</h2>
-              {welcome && <Notice tone="ok">{welcome}</Notice>}
                 <form onSubmit={submit} noValidate>
                   <p className="ag-muted">Agendando como <strong>{user.name}</strong> · {user.email} (<button type="button" className="ag-link" onClick={() => session.logout()}>¿no eres tú? Cerrar sesión</button>)</p>
-                  {!user.emailVerified && !welcome && (
-                    <Notice>Aún no confirmas tu correo. Puedes agendar igual; <button type="button" className="ag-link" onClick={() => auth.resendVerification()}>reenviar el link</button>.</Notice>
-                  )}
+                  <EmailPendingNotice user={user} welcome={welcome} whatsapp={whatsapp} />
                   {user.phone ? <p className="ag-muted">Celular: {prettyPhone(user.phone)}</p>
                     : <Field label="Celular" type="tel" autoComplete="tel" placeholder="+56 9 1234 5678" value={phone} onChange={(v) => { setPhone(v); setErrors((e) => ({ ...e, phone: undefined })); }} error={errors.phone} hint="Para avisarte si cambia algo." />}
                   <div className={`ag-field${errors.note ? ' has-error' : ''}`}>
