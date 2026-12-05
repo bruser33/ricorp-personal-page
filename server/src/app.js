@@ -23,7 +23,11 @@ import { createAdminRouter } from './routes/admin.js';
 import { createStyles } from './domain/styles.js';
 import { createLoyalty } from './domain/loyalty.js';
 import { createLoyaltyRouter } from './routes/loyalty.js';
-import { createPayments, WEBHOOK_PATH } from './domain/payments.js';
+import { createPayments, FINTOC_WEBHOOK_PATH, WEBHOOK_PATH } from './domain/payments.js';
+import { createFintocClient } from './lib/fintoc.js';
+import { createFintocStatus } from './domain/fintocStatus.js';
+import { resolveProvider } from './domain/onlineProvider.js';
+import { createTaxRecords } from './domain/taxRecords.js';
 import { createBilling } from './domain/billing.js';
 import { CHECK_LIMIT, createGiftCards, createKeyedLimiter } from './domain/giftcards.js';
 import { createTaxDocumentProvider } from './lib/taxDocuments.js';
@@ -141,8 +145,24 @@ export function createApp({
   onSlotReleased = null,
   /* SPEC-60 RN-12: intentos de validar códigos de gift card por usuario + IP. */
   giftCardCheckLimit = CHECK_LIMIT,
+  /* SPEC-70: borde HTTP de Fintoc (servicio externo): los tests lo simulan con test/fintoc-fake.js. */
+  fintocFetch = fetch,
 } = {}) {
-  onlinePayments = onlinePayments ?? { ready: Boolean(env.MP_ACCESS_TOKEN) };
+  /* SPEC-70 RN-04: proveedor del cobro en línea (fintoc | mercadopago | none). */
+  const onlineProvider = resolveProvider(env, logger);
+  const fintoc = createFintocClient({ secretKey: env.FINTOC_SECRET_KEY, fetchImpl: fintocFetch, baseUrl: env.FINTOC_API_BASE || undefined });
+  /* "Pagar en línea" se ofrece si el proveedor activo puede cobrar: con Fintoc, solo con split
+     disponible (RN-03); con Mercado Pago (solo fuera de producción), si hay token. Getter: el estado de
+     Fintoc cambia en caliente (chequeo de 6 h, entity.onboarding.*, split_not_available). */
+  let fintocStatus = null;
+  onlinePayments = onlinePayments ?? {
+    provider: onlineProvider.provider,
+    get ready() {
+      if (onlineProvider.provider === 'fintoc') return Boolean(fintoc.configured && fintocStatus?.available().ok);
+      if (onlineProvider.provider === 'mercadopago') return Boolean(env.MP_ACCESS_TOKEN);
+      return false;
+    },
+  };
   const app = express();
   /* Detrás del proxy de Render: req.ip tiene que ser la IP del visitante (del
      X-Forwarded-For) y no la del proxy, o el rate limit sería uno para todos. */
@@ -229,6 +249,9 @@ export function createApp({
   const adminInbox = createAdminInbox({ mailer: agendaMailer, logger, env, frontUrl });
   /* SPEC-37: respaldo tributario de cada venta (SII_TAX_PROVIDER = voucher | manual). */
   const taxProvider = createTaxDocumentProvider(env, logger);
+  /* SPEC-70: estado de los receptores del split y alertas; boletas por emitir (un respaldo por cobro). */
+  fintocStatus = createFintocStatus({ env, fintoc, clock, logger, adminInbox, mailer: agendaMailer, frontUrl });
+  const taxRecords = createTaxRecords({ env, clock, logger, adminInbox, business: () => agenda.business() });
   /* SPEC-53: avisos por WhatsApp (Meta Cloud API). Sin credenciales → modo simulación. */
   const whatsapp = createWhatsAppClient({ env, fetchImpl: whatsappFetch });
   const messaging = createMessaging({ clock, logger, whatsapp, adminInbox, frontUrl, businessSlug: env.BUSINESS_SLUG || 'ws-style', env });
@@ -236,7 +259,7 @@ export function createApp({
   const receipts = receiptStore || createReceiptStore(env);
   const depositRule = createDepositRule({ clock, storeReady: () => Boolean(receipts.configured) });
   /* Gift cards (SPEC-60): las usa la agenda (canje) y los pagos (compra en línea, gc:<id>). */
-  const giftCards = createGiftCards({ env, clock, logger, mailer: agendaMailer, adminInbox, frontUrl, fetchImpl: mercadoPagoFetch, businessSlug: env.BUSINESS_SLUG || 'ws-style', taxProvider });
+  const giftCards = createGiftCards({ env, clock, logger, mailer: agendaMailer, adminInbox, frontUrl, fetchImpl: mercadoPagoFetch, businessSlug: env.BUSINESS_SLUG || 'ws-style', taxProvider, provider: onlineProvider.provider, fintoc, fintocStatus, taxRecords });
   const giftCardLimiter = createKeyedLimiter(giftCardCheckLimit, clock);
   const agenda = createAgenda({
     clock,
@@ -252,15 +275,16 @@ export function createApp({
     depositRule,
     giftCards,
   });
-  const deposits = createDeposits({ agenda, rule: depositRule, store: receipts, clock, logger, mailer: agendaMailer, adminInbox, frontUrl, onSlotReleased });
+  const deposits = createDeposits({ agenda, rule: depositRule, store: receipts, clock, logger, mailer: agendaMailer, adminInbox, frontUrl, onSlotReleased, taxRecords });
   agenda.hooks.depositCreated = deposits.onCreated;
+  agenda.hooks.collected = (appt) => taxRecords.recordLocal(appt);
   /* Pago en línea (SPEC-35). */
   /* Puntos por cita y canje de productos (SPEC-57): la agenda acredita al terminar y los pagos revierten. */
   const loyalty = createLoyalty({ agenda, clock, mailer: agendaMailer, logger, frontUrl });
   agenda.setLoyalty(loyalty);
-  const payments = createPayments({ agenda, env, clock, logger, adminInbox, frontUrl, fetchImpl: mercadoPagoFetch, taxProvider, loyalty, giftCards });
+  const payments = createPayments({ agenda, env, clock, logger, adminInbox, frontUrl, fetchImpl: mercadoPagoFetch, taxProvider, loyalty, giftCards, provider: onlineProvider.provider, fintoc, fintocStatus, taxRecords });
   /* Pagos en el panel y rendición mensual (SPEC-37). */
-  const billing = createBilling({ agenda, env, clock, logger, taxProvider });
+  const billing = createBilling({ agenda, env, clock, logger, taxProvider, taxRecords });
   const bookingLimiter = createRateLimiter(bookingRateLimit);
   /* Barbero (SPEC-33): registro, perfil y panel. */
   const pro = createPro({ agenda, clock, mailer: agendaMailer, logger, frontUrl, env, adminInbox });
@@ -268,7 +292,7 @@ export function createApp({
   const reviews = createReviews({ agenda, clock, mailer: agendaMailer, logger, frontUrl, adminInbox });
   const reviewLimiter = createRateLimiter(reviewRateLimit);
   /* Super admin (SPEC-34). */
-  const admin = createAdmin({ agenda, pro, clock, mailer: agendaMailer, logger, frontUrl, env, adminInbox, onlinePayments, payments, billing, deposits, messaging, reviews, giftCards });
+  const admin = createAdmin({ agenda, pro, clock, mailer: agendaMailer, logger, frontUrl, env, adminInbox, onlinePayments, payments, billing, deposits, messaging, reviews, giftCards, onlineProvider, fintoc, fintocStatus, taxRecords });
   /* Lista de espera de días llenos (SPEC-54): se engancha a la agenda (liberaciones y reservas). Una seña
      vencida o rechazada (SPEC-56) libera la hora vía agenda.mutate, así que también avisa a la lista. */
   const waitlist = createWaitlist({ agenda, pro, admin, clock, mailer: agendaMailer, logger, frontUrl, adminInbox });
@@ -308,6 +332,12 @@ export function createApp({
     const [status, body] = await payments.webhook(req);
     res.status(status).json(body);
   }, logger));
+  /* Webhook de Fintoc (SPEC-70): público (lo llama Fintoc); la autenticidad la da Fintoc-Signature sobre
+     el cuerpo crudo (req.rawBody del express.json de arriba). */
+  app.post(FINTOC_WEBHOOK_PATH, needsDb, handle(async (req, res) => {
+    const [status, body] = await payments.fintocWebhook(req);
+    res.status(status).json(body);
+  }, logger));
   /* Webhook de WhatsApp (SPEC-53): público (lo llama Meta). GET = alta (challenge con
      WHATSAPP_VERIFY_TOKEN); POST = estados y mensajes entrantes, autenticados por la firma. */
   app.get('/api/whatsapp/webhook', (req, res) => {
@@ -321,7 +351,7 @@ export function createApp({
   }, logger));
   app.use('/api/pro', needsDb, withSession, createProRouter({ pro, env, clock, mailer: agendaMailer, logger, frontUrl, loginLimiter: authRouter.loginLimiter, billing, styles }));
   app.use('/api/admin', needsDb, withSession, createAdminRouter({ admin, logger, giftCards, styles }));
-  Object.assign(app.locals, { agenda, pro, admin, waitlist, styles, payments, billing, deposits, receipts, messaging, reviews, loyalty, giftCards, giftCardLimiter, agendaMailer, bookingLimiter, reviewLimiter, loginLimiter: authRouter.loginLimiter });
+  Object.assign(app.locals, { agenda, pro, admin, waitlist, styles, payments, billing, deposits, receipts, messaging, reviews, loyalty, giftCards, giftCardLimiter, agendaMailer, bookingLimiter, reviewLimiter, loginLimiter: authRouter.loginLimiter, onlineProvider, fintocStatus, taxRecords });
 
   app.get('/api/health', (_req, res) => {
     /* 'unconfigured' y no 'dry-run' en Render: ahí sin mailer el envío es un 503,

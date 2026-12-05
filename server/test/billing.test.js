@@ -237,7 +237,7 @@ describe('SPEC-37 · pagos y rendición en el panel', () => {
     assert.match(mine.json.payment.backing.label, /Mercado Pago/);
   });
 
-  test('AC-03 pago en el local cobrado: con N° de boleta queda "boleta SII", sin él "sin respaldo"; se puede registrar después', async () => {
+  test('AC-03 pago en el local cobrado: con N° de boleta queda "boleta SII", sin él "por emitir" (SPEC-70); se puede registrar después', async () => {
     const bc = await t.barberCookie(t.pro(0));
     const x = await t.appt({ status: 'en_curso', payment: { method: 'local', status: 'pendiente' } });
     const y = await t.appt({ status: 'en_curso', time: '13:00', payment: { method: 'local', status: 'pendiente' } });
@@ -255,7 +255,8 @@ describe('SPEC-37 · pagos y rendición en el panel', () => {
     const list = (await t.get('/api/admin/payments?from=2026-11-01&to=2026-11-30', t.admin.cookie)).json.items;
     const row = (id) => list.find((p) => p.appointmentId === id);
     assert.deepEqual([row(x).method, row(x).status, row(x).backing, row(x).boletaNumber], ['efectivo', 'aprobado', 'boleta_sii', '1001']);
-    assert.deepEqual([row(y).method, row(y).status, row(y).backing, row(y).boletaNumber], ['transferencia', 'aprobado', 'sin_respaldo', null]);
+    /* SPEC-70: el cobro ya tiene su boleta "por emitir" en el registro de boletas (antes: "sin respaldo"). */
+    assert.deepEqual([row(y).method, row(y).status, row(y).backing, row(y).boletaNumber], ['transferencia', 'aprobado', 'por_emitir', null]);
     assert.equal(row(y).canRegisterBoleta, true);
 
     /* El N° no se repite entre pagos. */
@@ -359,7 +360,7 @@ describe('SPEC-37 · pagos y rendición en el panel', () => {
     const csv = (await res.text()).replace(/^﻿/, '');
     const lines = csv.trim().split(/\r\n/);
     const header = lines[0].split(',');
-    for (const col of ['Fecha', 'Tipo', 'Respaldo', 'N° documento', 'Monto', 'Neto (est.)', 'IVA (est.)', 'Comisión MP', 'Modelo']) assert.ok(header.includes(col), col);
+    for (const col of ['Fecha', 'Tipo', 'Respaldo', 'N° documento', 'Monto', 'Neto (est.)', 'IVA (est.)', 'Comisión pasarela', 'Modelo', 'Pasarela']) assert.ok(header.includes(col), col);
     const body = lines.slice(1, lines.indexOf(''));
     assert.equal(body.filter((l) => l.includes(',Venta,')).length, 6);
     assert.equal(body.filter((l) => l.includes(',Reembolso,')).length, 2);

@@ -109,7 +109,12 @@ export async function start({ now, geocoder, facebookFetch, googleFetch, env = {
     onSlotReleased: opts.onSlotReleased,
     /* SPEC-60: limitador de validación de códigos (alto por defecto para no interferir). */
     giftCardCheckLimit: opts.giftCardCheckLimit || { max: 1000, windowMs: 10 * MIN },
+    /* SPEC-70: borde HTTP de Fintoc (servicio externo) → doble en test/fintoc-fake.js. Los envs de los
+       tests son explícitos: nunca heredan las llaves de server/.env. */
+    fintocFetch: opts.fintocFetch || (async () => { throw new Error('fintocFetch no inyectado en el test'); }),
   });
+  /* Con Fintoc el estado de los receptores se consulta al arrancar (index.js); acá igual, antes de reservar. */
+  if (app.locals.onlineProvider?.provider === 'fintoc') await app.locals.fintocStatus.refresh();
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });

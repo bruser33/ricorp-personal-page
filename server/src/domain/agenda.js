@@ -31,6 +31,7 @@ import { entriesToWeek, weekToSiteRows } from './hours.js';
 import { categoriesOf, categoryView } from './categories.js';
 import { applyLocalCollection, boletaClash, isBoletaClash, parseCollectInput } from './tax.js';
 import { TAX_DOCUMENT_PROVIDERS } from '../lib/taxDocuments.js';
+import { realFolio } from './taxRecords.js';
 import { currentRates, pricingView, quote, ratesView } from './pricing.js';
 import { attachPhoto, referenceView, resolveReference } from './styles.js';
 import { depositConfig, depositView, publicDepositConfig } from './deposits.js';
@@ -87,7 +88,8 @@ export function createAgenda({ clock = Date.now, mailer, logger = console, front
      · waitlistBooking: valida el token "Tomar esta hora" al crear la cita.
      SPEC-55: `onSlotFreed` = enchufe externo del rato liberado por "El cliente no vino" (además de `released`).
      SPEC-56: app.js engancha `depositCreated` para el correo de instrucciones de la seña (deposits.onCreated). */
-  const hooks = { released: [], booked: [], waitlistBooking: null, onSlotFreed: null, depositCreated: null };
+  /* `collected` (SPEC-70): cobro en el local registrado al terminar → boleta manual por emitir. */
+  const hooks = { released: [], booked: [], waitlistBooking: null, onSlotFreed: null, depositCreated: null, collected: null };
   async function emitRelease(b, freed, reason) {
     for (const fn of hooks.released) {
       try {
@@ -169,7 +171,8 @@ export function createAgenda({ clock = Date.now, mailer, logger = console, front
         whatsapp: b.contact?.whatsapp || null,
         contact: { whatsapp: b.contact?.whatsapp || null, phone: b.contact?.phone || null, address: b.address || {} },
         settings: { minLeadMinutes: b.settings.minLeadMinutes, horizonDays: b.settings.horizonDays, cancelUntilMinutes: b.settings.cancelUntilMinutes },
-        payments: paymentOptions(b),
+        /* SPEC-70: proveedor activo, para que la reserva no diga "Mercado Pago" fijo. */
+        payments: { ...paymentOptions(b), provider: onlinePayments.provider || (onlinePayments.ready ? 'mercadopago' : 'none') },
         /* SPEC-60: venta de gift cards en línea (la landing muestra el enlace solo si está activa). */
         giftCards: giftCards ? giftCards.publicInfo(b) : { online: false },
         /* SPEC-38 RN-20: tasas vigentes; el resumen de la reserva usa la misma fórmula que el server. */
@@ -763,9 +766,13 @@ export function createAgenda({ clock = Date.now, mailer, logger = console, front
     if (p.taxDoc?.kind) {
       out.backing = p.taxDoc.kind === 'voucher_mp'
         ? { kind: 'voucher_mp', label: 'Comprobante de Mercado Pago (vale como boleta)', number: p.taxDoc.number || null }
-        : { kind: 'boleta_sii', label: `Boleta SII N° ${p.taxDoc.number}`, number: p.taxDoc.number || null };
+        : realFolio(p.taxDoc.number) ? { kind: 'boleta_sii', label: `Boleta SII N° ${p.taxDoc.number}`, number: p.taxDoc.number } : { kind: 'boleta_sii', label: 'Boleta SII emitida', number: null };
     }
     if (out.method === 'online') {
+      /* SPEC-70 RN-19: "Pagado con Fintoc · N° de operación" y "Boleta N° <folio>" (sin el split). */
+      if (p.provider === 'fintoc' || p.mpPaymentId) out.provider = p.provider === 'fintoc' ? 'fintoc' : 'mercadopago';
+      if (p.provider === 'fintoc' && p.mpPaymentId) out.operationId = p.mpPaymentId;
+      if (p.provider === 'fintoc') out.boletaFolio = p.receipt?.boletaFolio || null;
       if (appt.status === 'pendiente_pago' && appt.expiresAt) out.holdUntil = appt.expiresAt.toISOString();
       if (p.paidAt) out.paidAt = p.paidAt.toISOString();
       if (p.refundedAt) out.refundedAt = p.refundedAt.toISOString();
@@ -1094,6 +1101,7 @@ export function createAgenda({ clock = Date.now, mailer, logger = console, front
         /* `at` = el mismo instante del que sale freeFrom: la grilla (heldUntil) y los bloques liberados coinciden. */
         return { at: new Date(now), by, byUserId, reason: reason ?? (action === 'finish' && typeof payload.collected === 'boolean' ? (payload.collected ? 'Cobrado' : 'Sin cobrar') : undefined) };
       });
+      if (action === 'finish' && localPay && payload.collected === true && hooks.collected) await hooks.collected(appt);
       /* Se liberan DESPUÉS de guardar el "no vino": si el guardado falla (otra pestaña), los bloques siguen. */
       if (to === 'no_asistio') {
         const r = await SlotLock.deleteMany({ appointmentId: appt._id, slotStart: { $gte: new Date(freeFrom) } });

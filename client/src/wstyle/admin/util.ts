@@ -42,7 +42,25 @@ export const PAYMENT_STATUS_LABEL: Record<string, string> = {
   pendiente: 'Por cobrar', cobrado: 'Cobrado', pago_pendiente: 'Terminó sin cobrar', pagado: 'Pagado en línea', reembolso_pendiente: 'Reembolso pendiente',
   // SPEC-35 (en línea)
   en_proceso: 'Pago en proceso', rechazado: 'Pago rechazado', reembolsado: 'Reembolsado', contracargo: 'Contracargo',
+  // SPEC-70 (Fintoc): reembolso pedido, esperando refund.succeeded.
+  reembolso_en_curso: 'Reembolso en curso',
 };
+// SPEC-70 CB-06: un pago de Fintoc con Botón BancoEstado necesita la cuenta del cliente para el reembolso.
+// Se pide si el server lo marca (refundNeedsAccount) o si el reembolso respondió que falta la cuenta.
+export const REFUND_ACCOUNT_CODES = ['bank_account_required', 'recipient_account_required', 'missing_recipient_account'];
+type RefundTarget = { provider?: string; refundNeedsAccount?: boolean };
+// Sin duplicateId se evalúa el pago principal; con duplicateId, la bandera del duplicado (cada pago tiene su medio).
+export const needsRefundAccount = (p: RefundTarget & { duplicates?: (RefundTarget & { mpPaymentId: string })[] }, lastErrorCode?: string | null, duplicateId?: string | null) => {
+  const target: RefundTarget | undefined = duplicateId ? p.duplicates?.find((d) => d.mpPaymentId === duplicateId) : p;
+  return target?.provider === 'fintoc' && (target.refundNeedsAccount === true || REFUND_ACCOUNT_CODES.includes(lastErrorCode ?? ''));
+};
+export function refundAccountProblem(a: { holderId: string; institutionId: string; accountType: string; accountNumber: string }): string | null {
+  if (!/^\d{1,2}\.?\d{3}\.?\d{3}-?[\dkK]$/.test(a.holderId.trim())) return 'Escribe el RUT del cliente (p.ej. 12.345.678-5).';
+  if (!a.institutionId.trim()) return 'Elige el banco del cliente.';
+  if (!a.accountType) return 'Elige el tipo de cuenta.';
+  if (!/^\d{4,20}$/.test(a.accountNumber.replace(/[\s-]/g, ''))) return 'Escribe el N° de cuenta (solo números).';
+  return null;
+}
 // "pendiente" significa "por cobrar en el local" o "esperando el pago en línea" según el método.
 export const paymentLabel = (p: { method: string; status: string }) =>
   p.method === 'online' && p.status === 'pendiente' ? 'Esperando el pago' : PAYMENT_STATUS_LABEL[p.status] ?? p.status;

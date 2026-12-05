@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { onlineOptionMeta, openingLabel } from '../../payments';
 import { agenda, ApiError, type Catalog, type WaitlistOffer } from '../api';
 import type { AgendaCtx } from '../ctx';
 import { TimeChips } from '../components/Calendar';
@@ -140,7 +141,7 @@ export default function WaitlistTake({ ctx, token, catalog }: { ctx: AgendaCtx; 
               {payments.online && (
                 <label className={`ag-option ag-radio${pay === 'online' ? ' is-selected' : ''}`}>
                   <input type="radio" name="pay" value="online" checked={pay === 'online'} onChange={() => setPayPick('online')} />
-                  <span><span className="ag-option__name">Pagar en línea</span><span className="ag-option__meta">Con Mercado Pago (tarjeta de crédito, débito o prepago). Te guardamos la hora 15 minutos mientras pagas.</span></span>
+                  <span><span className="ag-option__name">Pagar en línea</span><span className="ag-option__meta">{onlineOptionMeta(payments.provider)}</span></span>
                 </label>
               )}
             </fieldset>
@@ -155,7 +156,7 @@ export default function WaitlistTake({ ctx, token, catalog }: { ctx: AgendaCtx; 
             <div className="ag-actions">
               <a className="btn btn--ghost" href="/wstyle/cuenta/mis-citas/">Mis citas</a>
               <button className="btn btn--primary" disabled={busy || redirecting} aria-busy={busy || redirecting} data-pay={pay}>
-                {redirecting ? 'Abriendo Mercado Pago…' : busy ? 'Confirmando…' : pay === 'online' ? `Ir a pagar ${clp.format(price.totalCLP)}` : 'Confirmar cita'}
+                {redirecting ? openingLabel(payments.provider) : busy ? 'Confirmando…' : pay === 'online' ? `Ir a pagar ${clp.format(price.totalCLP)}` : 'Confirmar cita'}
               </button>
             </div>
           </form>

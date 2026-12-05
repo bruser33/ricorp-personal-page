@@ -10,6 +10,8 @@ import { WaBubble } from './MessagesPage';
 import PointsSettings from '../components/PointsSettings';
 import DepositSettingsSection from '../components/DepositSettings';
 import { GiftSettings } from './GiftCardsPage';
+import FintocStatus from '../components/FintocStatus';
+import { feeLabels, onlinePayments } from '../../payments';
 
 const RULES: { key: RuleKey; label: string; unit: string; hint: string }[] = [
   { key: 'minLeadMinutes', label: 'Anticipación mínima para reservar', unit: 'min', hint: 'Ej.: 120 = no se puede reservar con menos de 2 horas.' },
@@ -24,10 +26,15 @@ const RULES: { key: RuleKey; label: string; unit: string; hint: string }[] = [
 // plataforma (se congela en cada cita nueva) y reglas de agenda. Más "Mi cuenta" (cambiar contraseña).
 export default function SettingsPage({ user }: { user: User }) {
   const st = useLoad(() => admin.settings(), 'settings');
+  // SPEC-70: proveedor activo, para que "Pagar en línea" no diga Mercado Pago cuando se cobra con Fintoc.
+  const op = useLoad(() => onlinePayments.info(), 'online-provider');
+  const provider = op.data?.provider ?? (op.error ? 'mercadopago' : null);
   return (
     <>
       <h1 className="ag-h1">Configuración</h1>
-      <Loaded state={st} label="Cargando la configuración…">{(s) => <><SettingsForm settings={s} onSaved={(n) => st.setData(n)} /><WaitlistSetting settings={s} onSaved={(n) => st.setData(n)} /></>}</Loaded>
+      <Loaded state={st} label="Cargando la configuración…">{(s) => <><SettingsForm settings={s} provider={provider} onSaved={(n) => st.setData(n)} /><WaitlistSetting settings={s} onSaved={(n) => st.setData(n)} /></>}</Loaded>
+      {/* SPEC-70: estado de Fintoc (solo lectura) con [Volver a comprobar]. */}
+      {provider !== 'mercadopago' && <FintocStatus />}
       <DepositSettingsSection />
       <GiftSettings />
       <WhatsappSettings />
@@ -38,7 +45,8 @@ export default function SettingsPage({ user }: { user: User }) {
   );
 }
 
-function SettingsForm({ settings, onSaved }: { settings: Settings; onSaved: (s: Settings) => void }) {
+function SettingsForm({ settings, provider, onSaved }: { settings: Settings; provider: string | null; onSaved: (s: Settings) => void }) {
+  const fintoc = provider === 'fintoc' || provider === 'none';
   const [online, setOnline] = useState(settings.payments.online);
   const [local, setLocal] = useState(settings.payments.local);
   const [fee, setFee] = useState(String(settings.platformFeePercent));
@@ -49,6 +57,8 @@ function SettingsForm({ settings, onSaved }: { settings: Settings; onSaved: (s: 
   const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const mp = settings.mercadoPago;
+  // SPEC-70: la comisión que se traspasa es la del proveedor activo del negocio.
+  const fees = feeLabels(provider === 'none' ? null : provider);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -87,13 +97,14 @@ function SettingsForm({ settings, onSaved }: { settings: Settings; onSaved: (s: 
       <section className="adm-section" aria-labelledby="cfg-pay">
         <h2 className="ag-h3" id="cfg-pay">Pagos</h2>
         <label className="pro-check"><input type="checkbox" checked={local} onChange={(e) => { setLocal(e.target.checked); setErrors((x) => ({ ...x, payments: undefined })); }} /> <span>Pagar en el local (efectivo, débito o crédito)</span></label>
-        <label className="pro-check"><input type="checkbox" checked={online} onChange={(e) => { setOnline(e.target.checked); setErrors((x) => ({ ...x, payments: undefined })); }} /> <span>Pagar en línea (Mercado Pago Checkout Pro)</span></label>
+        <label className="pro-check"><input type="checkbox" checked={online} onChange={(e) => { setOnline(e.target.checked); setErrors((x) => ({ ...x, payments: undefined })); }} /> <span>{fintoc ? 'Pagar en línea (Fintoc: transferencia o tarjeta, con reparto 90/10)' : 'Pagar en línea (Mercado Pago Checkout Pro)'}</span></label>
         {errors.payments && <p className="ag-field__error" role="alert">{errors.payments}</p>}
-        <p className="adm-mp" data-mp={mp.configured ? mp.mode ?? 'on' : 'off'}>
+        {!fintoc && <p className="adm-mp" data-mp={mp.configured ? mp.mode ?? 'on' : 'off'}>
           {mp.configured
             ? <>Mercado Pago · Configurado: sí · Modo: <strong>{mp.mode === 'sandbox' ? 'prueba' : 'producción'}</strong>.</>
             : <><strong>Mercado Pago no configurado.</strong> Las credenciales se cargan en <code>server/.env</code> (nunca desde el panel); mientras falten, "Pagar en línea" no aparece en la reserva aunque lo habilites.</>}
-        </p>
+        </p>}
+        {fintoc && <p className="ag-muted" data-online-provider="fintoc">El estado de Fintoc y de los receptores está más abajo, en "Cobros en línea (Fintoc)".</p>}
       </section>
       <section className="adm-section" aria-labelledby="cfg-fee">
         <h2 className="ag-h3" id="cfg-fee">Tarifa de servicio</h2>
@@ -105,12 +116,12 @@ function SettingsForm({ settings, onSaved }: { settings: Settings; onSaved: (s: 
           {errors.fee && <p className="ag-field__error" role="alert">{errors.fee}</p>}
         </div>
         <div className={`ag-field adm-num${errors.payFee ? ' has-error' : ''}`}>
-          <label htmlFor="cfg-payfee-in">Comisión de Mercado Pago (costo de pagos)</label>
+          <label htmlFor="cfg-payfee-in">{fees.label}</label>
           <span className="adm-num__in"><input id="cfg-payfee-in" inputMode="decimal" value={payFee} onChange={(e) => { setPayFee(e.target.value); setErrors((x) => ({ ...x, payFee: undefined })); }} aria-invalid={errors.payFee ? true : undefined} aria-describedby="cfg-payfee-hint" /><span>%</span></span>
-          <p className="ag-field__hint" id="cfg-payfee-hint">0 a {settings.limits.paymentFeePercent[1]} %. Tarifa de tu cuenta de Mercado Pago (Checkout, dinero al instante: 3,19 %). Se calcula para que después de la comisión te quede el servicio + la administración. 0 = no se cobra.</p>
+          <p className="ag-field__hint" id="cfg-payfee-hint">0 a {settings.limits.paymentFeePercent[1]} %. {fees.hint} Se calcula para que después de la comisión te quede el servicio + la administración. 0 = no se cobra.</p>
           {errors.payFee && <p className="ag-field__error" role="alert">{errors.payFee}</p>}
         </div>
-        <label className="pro-check"><input type="checkbox" checked={payVat} onChange={(e) => setPayVat(e.target.checked)} /> <span>Cobrar también el IVA (19 %) de la comisión de Mercado Pago</span></label>
+        <label className="pro-check"><input type="checkbox" checked={payVat} onChange={(e) => setPayVat(e.target.checked)} /> <span>{fees.vat}</span></label>
       </section>
       <section className="adm-section" aria-labelledby="cfg-rules">
         <h2 className="ag-h3" id="cfg-rules">Reglas de agenda</h2>

@@ -52,7 +52,16 @@ mongoose
       app.locals.giftCards.runTasks().catch(quiet('[giftcards] tareas:'));
       /* SPEC-54: entradas de la lista de espera de días que ya terminaron (o sin barbero/servicio). */
       app.locals.waitlist.sweep().catch(quiet('[lista] barrido:'));
+      /* SPEC-70 RN-18: aviso diario agrupado de boletas por emitir con más de 3 días (una vez por día). */
+      app.locals.taxRecords.runReminders().catch(quiet('[boletas] aviso:'));
     }, 60_000).unref();
+    /* SPEC-70 RN-03: estado de los receptores del split en Fintoc al arrancar y cada 6 h (y reintento
+       diario de un split_not_available). Sin esto el pago en línea queda apagado ("status_unknown"). */
+    if (app.locals.onlineProvider?.provider === 'fintoc') {
+      const checkFintoc = () => app.locals.fintocStatus.refresh().catch(quiet('[fintoc] estado de receptores:'));
+      checkFintoc();
+      setInterval(checkFintoc, 6 * 60 * 60_000).unref();
+    }
     /* SPEC-35: conciliación con Mercado Pago al arrancar (Render free "despierta" sin los
        webhooks que llegaron mientras dormía) y cada 5 min mientras esté despierto. */
     const reconcile = () => {

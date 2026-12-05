@@ -5,6 +5,7 @@ import { clp, dayMonthTime, fieldMessage } from '../../agenda/util';
 import { admin, type GiftCardDetail, type GiftCardRow } from '../api';
 import { Loaded, Pill, ReasonForm } from '../components/common';
 import { useLoad } from '../hooks';
+import { onlinePayments, providerName } from '../../payments';
 import '../../gift/gift.css';
 
 const STATUS: [string, string][] = [['pendiente_pago', 'Por pagar'], ['activa', 'Activas'], ['usada', 'Usadas'], ['vencida', 'Vencidas'], ['anulada', 'Anuladas']];
@@ -46,7 +47,7 @@ export default function GiftCardsPage() {
               <button className="btn btn--ghost">Buscar</button>
               {(term || status) && <button type="button" className="ag-link" onClick={() => { setQ(''); setTerm(''); setStatus(''); }}>Limpiar</button>}
             </form>
-            {!d.online && <p className="ag-fine">La venta en línea está apagada{d.settings.onlineEnabled ? ' (falta configurar Mercado Pago)' : ''}: actívala en Configuración.</p>}
+            {!d.online && <p className="ag-fine">La venta en línea está apagada{d.settings.onlineEnabled ? ' (los cobros en línea no están disponibles)' : ''}: actívala en Configuración.</p>}
             {d.items.length === 0 ? <div className="pro-empty"><p>No hay gift cards{status || term ? ' con ese filtro' : ' todavía'}.</p></div> : (
               <div className="adm-table-wrap">
                 <table className="adm-table" data-list="gift-cards">
@@ -112,7 +113,7 @@ function Detail({ id, onClose, onChanged }: { id: string; onClose: () => void; o
               <div><dt>Tipo</dt><dd>{what(g)}</dd></div>
               <div><dt>Monto · Saldo</dt><dd>{clp.format(g.amountCLP)} · <strong>{clp.format(g.balanceCLP)}</strong></dd></div>
               <div><dt>Vence</dt><dd>{date(g.expiresAt)}</dd></div>
-              <div><dt>Origen</dt><dd>{g.origin === 'online' ? `En línea${g.pricing ? ` · pagó ${clp.format(g.pricing.totalCLP)}` : ''}${g.payment.mpPaymentId ? ` · MP ${g.payment.mpPaymentId}` : ''}` : `Local · ${METHOD[g.localMethod ?? ''] ?? ''}`}</dd></div>
+              <div><dt>Origen</dt><dd>{g.origin === 'online' ? `En línea${g.pricing ? ` · pagó ${clp.format(g.pricing.totalCLP)}` : ''}${g.payment.mpPaymentId ? ` · ${String(g.payment.mpPaymentId).startsWith('pi_') ? 'Fintoc' : 'MP'} ${g.payment.mpPaymentId}` : ''}` : `Local · ${METHOD[g.localMethod ?? ''] ?? ''}`}</dd></div>
               {g.buyerEmail && <div><dt>Correo</dt><dd>{g.buyerEmail}{g.mailedAt ? ` · enviado ${dayMonthTime(g.mailedAt)}` : ''}</dd></div>}
               {g.message && <div><dt>Mensaje</dt><dd>{g.message}</dd></div>}
               {g.unusableReason && <div><dt>No se puede usar</dt><dd data-reason="">{g.unusableReason}</dd></div>}
@@ -234,6 +235,10 @@ function IssueForm({ onDone }: { onDone: (g: GiftCardDetail | null) => void }) {
 // Ajustes (SPEC-60 §8): vender en línea (apagado por defecto) y vigencia por defecto. También en Configuración.
 export function GiftSettings() {
   const st = useLoad(() => admin.settings(), 'gift-settings');
+  // SPEC-70: si se puede vender en línea lo dice el proveedor activo (Fintoc o Mercado Pago), no `mercadoPago.ready`.
+  const op = useLoad(() => onlinePayments.info(), 'gift-online-provider');
+  const online = op.data ? op.data.available : null;
+  const needs = op.data && op.data.provider !== 'none' ? providerName(op.data.provider) : 'los cobros en línea';
   const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   return (
     <section className="ag-card gc-settings" aria-labelledby="gc-settings-h" data-gift-settings="">
@@ -254,7 +259,7 @@ export function GiftSettings() {
             <>
               <label className="ag-check">
                 <input type="checkbox" checked={g.onlineEnabled} onChange={(e) => save({ onlineEnabled: e.target.checked })} data-gift-online="" />
-                <span>Vender gift cards en línea{!s.mercadoPago.ready ? ' (necesita Mercado Pago configurado)' : ''}</span>
+                <span>Vender gift cards en línea{online === false ? ` (necesita ${needs} disponible)` : ''}</span>
               </label>
               <form className="adm-inline" onSubmit={(e) => { e.preventDefault(); const n = Number(new FormData(e.currentTarget).get('months')); save({ validityMonths: n }); }}>
                 <div className="ag-field">

@@ -18,7 +18,8 @@
      calza, o hay algo raro (respaldo sobre un pago no aprobado, boleta sobre un voucher, voucher en
      un cobro del local, reembolso de una venta con boleta → nota de crédito), se lista. */
 import mongoose from 'mongoose';
-import { Appointment, GiftCard } from '../models/index.js';
+import { Appointment, GiftCard, TaxRecord } from '../models/index.js';
+import { platformShare, splitConfig } from './split.js';
 import { payableCLP } from './giftcards.js';
 import { HttpError } from '../lib/errors.js';
 import { csvDocument } from '../lib/csv.js';
@@ -26,27 +27,29 @@ import { emitterInfo, TAX_DOCUMENT_PROVIDERS } from '../lib/taxDocuments.js';
 import { BACKING_LABEL, boletaClash, isBoletaClash, METHOD_LABEL, parseBoletaNumber, saleLines, TAX_WARNING, taxBreakdown } from './tax.js';
 import { addDays, isDate, wallClock, zonedToUtc } from './time.js';
 import { monthRange } from './stats.js';
+import { classify as classifyTaxRecord, realFolio } from './taxRecords.js';
 
 const { ObjectId } = mongoose.Types;
 const oid = (s) => (ObjectId.isValid(String(s)) && String(new ObjectId(String(s))) === String(s) ? new ObjectId(String(s)) : null);
 
-export const COUNTED = new Set(['aprobado', 'reembolso_pendiente', 'reembolsado', 'contracargo']);
+export const COUNTED = new Set(['aprobado', 'reembolso_pendiente', 'reembolso_en_curso', 'reembolsado', 'contracargo']);
 const REFUNDED = new Set(['reembolsado', 'contracargo']);
-const ONLINE_STATUS = { pendiente: 'pendiente', en_proceso: 'pendiente', rechazado: 'rechazado', pagado: 'aprobado', reembolso_pendiente: 'reembolso_pendiente', reembolsado: 'reembolsado', contracargo: 'contracargo' };
-export const PAY_STATUS_LABEL = { aprobado: 'Aprobado', pendiente: 'Pendiente', rechazado: 'Rechazado', reembolso_pendiente: 'Reembolso pendiente', reembolsado: 'Reembolsado', contracargo: 'Contracargo', por_cobrar: 'Por cobrar' };
+const ONLINE_STATUS = { pendiente: 'pendiente', en_proceso: 'pendiente', rechazado: 'rechazado', pagado: 'aprobado', reembolso_pendiente: 'reembolso_pendiente', reembolso_en_curso: 'reembolso_en_curso', reembolsado: 'reembolsado', contracargo: 'contracargo' };
+export const PAY_STATUS_LABEL = { aprobado: 'Aprobado', pendiente: 'Pendiente', rechazado: 'Rechazado', reembolso_pendiente: 'Reembolso pendiente', reembolso_en_curso: 'Reembolso en curso', reembolsado: 'Reembolsado', contracargo: 'Contracargo', por_cobrar: 'Por cobrar' };
 const DIFF_MESSAGE = {
   respaldo_sin_pago_aprobado: 'Tiene un respaldo pero el pago no está aprobado.',
   voucher_en_pago_local: 'Cobro en el local marcado con voucher de Mercado Pago.',
   boleta_sobre_voucher: 'Pago con Mercado Pago y boleta propia en el modelo voucher: posible doble emisión (corregir con nota de crédito).',
   reembolso_con_boleta: 'Venta con boleta SII reembolsada: emite una nota de crédito (tipo 61) en el SII.',
 };
+export const F29_NOTE = 'El SII consolida tus boletas y vouchers y te propone el F29. Presentarlo y pagarlo lo haces tú o tu contador en sii.cl';
 const MODEL_LABEL = { ...Object.fromEntries(Object.values(TAX_DOCUMENT_PROVIDERS).map((p) => [p.id, p.declaredModel])), sin_dato: 'Sin dato' };
 
 /* SPEC-60: la parte cubierta por gift card se resta en el detalle (las líneas suman lo cobrado). */
 const withGiftLine = (lines, a) => (a.giftCard?.giftCardId && a.giftCard.amountCLP ? [...lines, { kind: 'gift_card', label: `Gift card ${a.giftCard.code || ''}`.trim(), amountCLP: -Math.round(Number(a.giftCard.amountCLP) || 0) }] : lines);
 const sum = (list, f) => list.reduce((acc, x) => acc + (f(x) || 0), 0);
 
-export function createBilling({ agenda, env = {}, clock = Date.now, logger = console, taxProvider }) {
+export function createBilling({ agenda, env = {}, clock = Date.now, logger = console, taxProvider, taxRecords = null }) {
   const provider = taxProvider || TAX_DOCUMENT_PROVIDERS.voucher;
   const emitter = () => emitterInfo(env, provider);
   const providerOf = (model) => TAX_DOCUMENT_PROVIDERS[model] || provider;
@@ -68,7 +71,10 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
       const counted = COUNTED.has(r.status);
       const model = src.taxModel || null;
       const backing = counted ? doc?.kind || 'sin_respaldo' : null;
-      const accepts = providerOf(model).acceptsManual({ channel, amountCLP: r.amountCLP });
+      /* SPEC-70: un cobro Fintoc acepta boleta manual salvo que lo respalde el voucher de la tarjeta (RN-15);
+         el modelo SPEC-37 (voucher de Mercado Pago) no aplica a Fintoc. */
+      const fintocRow = channel === 'online' && src.provider === 'fintoc';
+      const accepts = fintocRow ? !fintocVoucher(src) : providerOf(model).acceptsManual({ channel, amountCLP: r.amountCLP });
       const tb = taxBreakdown(r.amountCLP);
       return {
         ...base,
@@ -79,7 +85,8 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
         tax: { netCLP: tb.netCLP, ivaCLP: tb.ivaCLP, estimated: !emitter().configured },
         backing,
         backingLabel: backing ? BACKING_LABEL[backing] : null,
-        boletaNumber: doc?.kind === 'boleta_sii' ? doc.number : null,
+        gateway: channel === 'online' ? (src.provider === 'fintoc' ? 'fintoc' : 'mercadopago') : null,
+        boletaNumber: doc?.kind === 'boleta_sii' ? realFolio(doc.number) : null,
         taxModel: model,
         canRegisterBoleta: r.status === 'aprobado' && !r.duplicate && doc?.kind !== 'voucher_mp' && accepts,
         _doc: doc,
@@ -104,7 +111,7 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
         duplicate,
         /* Un intento sin aprobar se fecha cuando empezó a pagar (retención de SPEC-35). */
         date: iso(COUNTED.has(status) ? paidAt : p.holdStartedAt || a.createdAt),
-        method: 'mercadopago',
+        method: (duplicate ? src.provider : p.provider) === 'fintoc' ? 'fintoc' : 'mercadopago',
         amountCLP: amount,
         lines: duplicate ? [{ kind: 'service', label: `${a.serviceSnapshot?.name || 'Servicio'} (pago duplicado)`, amountCLP: amount }] : withGiftLine(saleLines(a.pricing, a.serviceSnapshot?.name), a),
         status,
@@ -112,6 +119,9 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
         mp,
         _fee: fee,
         _net: COUNTED.has(status) ? Number(src.mpNetCLP ?? amount - fee) : 0,
+        _provider: (duplicate ? src.provider : p.provider) === 'fintoc' ? 'fintoc' : 'mercadopago',
+        _sourceKey: `online:${src.mpPaymentId}`,
+        _split: duplicate ? null : p.split || null,
       }, src, 'online'));
     };
     /* SPEC-56 §8: la seña confirmada es un movimiento propio ("Seña · transferencia"); se devuelve
@@ -135,6 +145,7 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
         reference: d.reference || null,
         _fee: 0,
         _net: 0,
+        _sourceKey: `deposit:${a._id}`,
         /* Asunción 7: la boleta va por la venta completa; cuando se registra, también respalda la seña. */
       }, p.taxDoc?.kind ? p : {}, 'local');
       rows.push({ ...r, methodLabel: 'Seña · transferencia', canRegisterBoleta: false, depositBacking: true });
@@ -163,6 +174,7 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
           mp: null,
           _fee: 0,
           _net: 0,
+          _sourceKey: `local:${a._id}`,
         }, p, 'local'));
       }
     }
@@ -198,8 +210,8 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
       giftCard: true,
       duplicate: false,
       date: iso(date),
-      method: online ? 'mercadopago' : p.localMethod || 'local',
-      methodLabel: METHOD_LABEL[online ? 'mercadopago' : p.localMethod || 'local'] || p.localMethod,
+      method: online ? (p.provider === 'fintoc' ? 'fintoc' : 'mercadopago') : p.localMethod || 'local',
+      methodLabel: METHOD_LABEL[online ? (p.provider === 'fintoc' ? 'fintoc' : 'mercadopago') : p.localMethod || 'local'] || p.localMethod,
       amountCLP: amount,
       lines,
       status,
@@ -210,7 +222,8 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
       tax: { netCLP: tb.netCLP, ivaCLP: tb.ivaCLP, estimated: !emitter().configured },
       backing,
       backingLabel: BACKING_LABEL[backing],
-      boletaNumber: doc?.kind === 'boleta_sii' ? doc.number : null,
+      gateway: online ? (p.provider === 'fintoc' ? 'fintoc' : 'mercadopago') : null,
+      boletaNumber: doc?.kind === 'boleta_sii' ? realFolio(doc.number) : null,
       taxModel: p.taxModel || null,
       canRegisterBoleta: false,
       _doc: doc,
@@ -218,6 +231,9 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
       _fee: fee,
       _net: online && COUNTED.has(status) ? Number(p.mpNetCLP ?? amount - fee) : 0,
       _refundAt: refundAt ? local(refundAt) : null,
+      _provider: online ? (p.provider === 'fintoc' ? 'fintoc' : 'mercadopago') : 'local',
+      _sourceKey: `giftcard:${g._id}`,
+      _split: p.split || null,
     }];
   }
 
@@ -225,6 +241,25 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
     const tz = b.timezone;
     const range = { $gte: new Date(zonedToUtc(from, '00:00', tz)), $lt: new Date(zonedToUtc(addDays(to, 1), '00:00', tz)) };
     return GiftCard.find({ businessId: b._id, $or: [{ 'payment.paidAt': range }, { 'payment.collectedAt': range }, { 'payment.refundedAt': range }, { 'payment.chargebackAt': range }] }).limit(5000).lean();
+  }
+
+  /* SPEC-70: un cobro sin taxDoc pero con TaxRecord no está "sin respaldo": es voucher de Fintoc (tarjeta)
+     o boleta manual "Por emitir" (lo mismo que dice Boletas por emitir). */
+  const BACKINGS = ['voucher_mp', 'voucher_fintoc', 'boleta_sii', 'por_emitir', 'sin_respaldo'];
+  async function withTaxRecordBacking(b, rows) {
+    const keys = [...new Set(rows.filter((r) => r._sourceKey && !r._doc).map((r) => r._sourceKey))];
+    if (!keys.length) return rows;
+    const recs = new Map((await TaxRecord.find({ businessId: b._id, sourceKey: { $in: keys }, docType: 39 }, { sourceKey: 1, kind: 1, status: 1 }).lean()).map((x) => [x.sourceKey, x]));
+    for (const r of rows) {
+      if (r._doc || r.backing !== 'sin_respaldo' || r.duplicate) continue;
+      const tr = recs.get(r._sourceKey);
+      const k = !tr ? null : tr.kind === 'voucher' ? 'voucher_fintoc' : tr.status === 'por_emitir' ? 'por_emitir' : tr.status === 'emitida' ? 'boleta_sii' : null;
+      if (!k) continue;
+      r.backing = k;
+      r.backingLabel = BACKING_LABEL[k];
+      r._trBacking = k;
+    }
+    return rows;
   }
 
   const strip = (r) => Object.fromEntries(Object.entries(r).filter(([k]) => !k.startsWith('_')));
@@ -265,6 +300,7 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
     let rows = appts.flatMap((a) => rowsOf(a, b.timezone, role));
     if (role === 'admin' && !pid) rows = rows.concat((await loadGifts(b, { from, to })).flatMap((g) => giftRowsOf(g, b.timezone)));
     rows = rows.filter((r) => r.localDate >= from && r.localDate <= to);
+    if (role === 'admin') await withTaxRecordBacking(b, rows);
     const method = String(q.method || '');
     if (method) rows = rows.filter((r) => (method === 'online' || method === 'mercadopago' ? r.kind === 'online' : method === 'local' ? r.kind === 'local' : method === 'sena' ? r.kind === 'deposit' : r.method === method));
     if (q.status) {
@@ -288,7 +324,7 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
       netSalesCLP: sum(live, (r) => r.amountCLP),
       mpFeesCLP: sum(sales, (r) => r._fee),
       mpNetReceivedCLP: sum(sales, (r) => r._net),
-      byBacking: Object.fromEntries(['voucher_mp', 'boleta_sii', 'sin_respaldo'].map((k) => [k, sum(live.filter((r) => r.backing === k), (r) => r.amountCLP)])),
+      byBacking: Object.fromEntries(BACKINGS.map((k) => [k, sum(live.filter((r) => r.backing === k), (r) => r.amountCLP)])),
       unbacked: { count: unbacked.length, totalCLP: sum(unbacked, (r) => r.amountCLP) },
       porCobrar: { count: porCobrar.length, totalCLP: sum(porCobrar, (r) => r.amountCLP) },
     };
@@ -307,15 +343,16 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
     const { month, from, to } = parseMonth(q.month, clock(), b.timezone);
     const appts = await load(b, { from, to, withRefunds: true });
     const rows = appts.flatMap((a) => rowsOf(a, b.timezone, 'admin')).concat((await loadGifts(b, { from, to })).flatMap((g) => giftRowsOf(g, b.timezone)));
+    await withTaxRecordBacking(b, rows);
     const inMonth = (d) => Boolean(d) && d >= from && d <= to;
     const sales = rows.filter((r) => COUNTED.has(r.status) && inMonth(r.localDate));
     const refunds = rows.filter((r) => REFUNDED.has(r.status) && inMonth(r._refundAt));
     /* Bolsas por respaldo desde el documento guardado (no desde el estado del pago). */
     const docRows = rows.filter((r) => r._doc && inMonth(r.localDate));
-    const bucketOf = (r) => r._doc?.kind || 'sin_respaldo';
+    const bucketOf = (r) => r._doc?.kind || r._trBacking || 'sin_respaldo';
     const byBacking = {};
-    for (const k of ['voucher_mp', 'boleta_sii', 'sin_respaldo']) {
-      const issued = k === 'sin_respaldo' ? sales.filter((r) => !r._doc) : docRows.filter((r) => r._doc.kind === k);
+    for (const k of BACKINGS) {
+      const issued = ['voucher_mp', 'boleta_sii'].includes(k) ? docRows.filter((r) => r._doc.kind === k).concat(sales.filter((r) => !r._doc && r._trBacking === k)) : sales.filter((r) => !r._doc && bucketOf(r) === k);
       const ref = refunds.filter((r) => bucketOf(r) === k);
       const issuedCLP = sum(issued, (r) => r.amountCLP);
       const refundedCLP = sum(ref, (r) => r.amountCLP);
@@ -331,10 +368,11 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
     for (const r of docRows) if (!COUNTED.has(r.status)) diff(r, 'respaldo_sin_pago_aprobado');
     for (const r of sales) {
       if (r._channel === 'local' && r._doc?.kind === 'voucher_mp') diff(r, 'voucher_en_pago_local');
-      if (r._channel === 'online' && r._doc?.kind === 'boleta_sii' && (r.taxModel || 'voucher') === 'voucher') diff(r, 'boleta_sobre_voucher');
+      /* SPEC-70: los cobros Fintoc los cuadra fase1 (TaxRecord: voucher de tarjeta vs. boleta manual). */
+      if (r._channel === 'online' && r._provider !== 'fintoc' && r._doc?.kind === 'boleta_sii' && (r.taxModel || 'voucher') === 'voucher') diff(r, 'boleta_sobre_voucher');
     }
-    for (const r of refunds) if (r._doc?.kind === 'boleta_sii') diff(r, 'reembolso_con_boleta');
-    const backedCLP = byBacking.voucher_mp.netCLP + byBacking.boleta_sii.netCLP + byBacking.sin_respaldo.netCLP;
+    for (const r of refunds) if (r._doc?.kind === 'boleta_sii' && r._provider !== 'fintoc') diff(r, 'reembolso_con_boleta');
+    const backedCLP = BACKINGS.reduce((acc, k) => acc + byBacking[k].netCLP, 0);
     /* Tramos: si el modelo de emisión cambió a mitad de mes, cada uno rige desde su primera venta. */
     const tramos = [];
     for (const r of [...sales].sort((x, y) => String(x.date).localeCompare(String(y.date)))) {
@@ -346,9 +384,11 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
       t.totalCLP += r.amountCLP;
     }
     const em = emitter();
-    const unbacked = sales.filter((r) => !r._doc && !REFUNDED.has(r.status));
+    const unbacked = sales.filter((r) => bucketOf(r) === 'sin_respaldo' && !REFUNDED.has(r.status));
     const porCobrar = rows.filter((r) => r.status === 'por_cobrar' && inMonth(r.localDate));
+    const phase1 = await phase1Of(b, { from, to, rows, sales, refunds, inMonth });
     return {
+      fase1: phase1,
       month,
       from,
       to,
@@ -377,7 +417,103 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
     };
   }
 
-  const CSV_HEADER = ['Fecha', 'Tipo', 'ID pago MP', 'Cita', 'Cliente', 'Barbero', 'Servicio', 'Método', 'Respaldo', 'N° documento', 'Monto', 'Neto (est.)', 'IVA (est.)', 'Comisión MP', 'Neto recibido', 'Modelo'];
+  /* ─── SPEC-70 fase 1: boletas manuales (TaxRecord), 10 % de la plataforma por receptor, comisiones de
+     Fintoc, ventas fuera de Fintoc y desglose por canal. No toca byBacking/cuadre de SPEC-37. */
+  async function phase1Of(b, { from, to, rows, sales, refunds, inMonth }) {
+    const tz = b.timezone;
+    const start = new Date(zonedToUtc(from, '00:00', tz));
+    const end = new Date(zonedToUtc(addDays(to, 1), '00:00', tz));
+    const records = await TaxRecord.find({ businessId: b._id, chargedAt: { $gte: start, $lt: end } }).lean();
+    const allBySource = new Map();
+    for (const r of await TaxRecord.find({ businessId: b._id, sourceKey: { $in: rows.map((x) => x._sourceKey).filter(Boolean) } }).lean()) allBySource.set(`${r.sourceKey}|${r.docType}`, r);
+    const live = records.filter((r) => r.status !== 'no_corresponde');
+    const pick = (f) => live.filter(f);
+    const vouchers = pick((r) => r.docType === 39 && r.kind === 'voucher');
+    const issued = pick((r) => r.docType === 39 && r.kind === 'boleta' && r.status === 'emitida');
+    const pending = pick((r) => r.docType === 39 && r.kind === 'boleta' && r.status === 'por_emitir');
+    const creditNotesIssued = pick((r) => r.docType === 61 && r.status === 'emitida');
+    const creditNotesPending = pick((r) => r.docType === 61 && r.status === 'por_emitir');
+    /* Cuadre de la fase 1: cada cobro del mes (Fintoc, seña, local, gift card) tiene su respaldo, y cada
+       reembolso de un cobro con boleta emitida tiene su nota de crédito. Los pagos de Mercado Pago siguen
+       en el cuadre de SPEC-37 (taxDoc). */
+    /* Cobros anteriores a SPEC-70 (antes del primer TaxRecord del negocio) no tienen TaxRecord: no son
+       diferencia. Un cobro con taxDoc (boleta registrada en la ficha) también está respaldado. */
+    const first = await TaxRecord.findOne({ businessId: b._id }, { chargedAt: 1 }).sort({ chargedAt: 1 }).lean();
+    const since = first ? new Date(first.chargedAt).getTime() : Infinity;
+    const inScope = (r) => r._sourceKey && (r.kind !== 'online' || r._provider === 'fintoc') && !r.duplicate && Date.parse(r.date) >= since;
+    const differences = [];
+    for (const r of sales.filter(inScope)) if (!allBySource.get(`${r._sourceKey}|39`) && !r._doc) differences.push(`Cobro sin respaldo: ${r.localDate} · ${r.service?.name || ''} · $${r.amountCLP.toLocaleString('es-CL')}`);
+    for (const r of refunds.filter(inScope)) {
+      const doc = allBySource.get(`${r._sourceKey}|39`);
+      if (r.status === 'reembolsado' && doc?.status === 'emitida' && doc.kind === 'boleta' && !allBySource.get(`${r._sourceKey}|61`)) differences.push(`Reembolso con boleta N° ${doc.folio || 's/f'} sin nota de crédito: ${r._refundAt} · $${r.amountCLP.toLocaleString('es-CL')}`);
+    }
+    for (const r of live) if (r.kind === 'boleta' && r.status === 'emitida' && r.sourceKind === 'online' && r.method === 'fintoc_card' && vouchers.some((v) => v.sourceKey === r.sourceKey)) differences.push(`Boleta marcada sobre un voucher: ${r.detail}`);
+
+    /* 10 % por receptor: Σ platformCLP de los cobros aprobados del mes − los reembolsados en el mes
+       (un contracargo no resta: B-4). Desde payment.split, congelado al aprobar (RN-07/RN-10). */
+    const cfg = splitConfig(env);
+    const byReceiver = new Map();
+    const bucket = (k) => byReceiver.get(k) || byReceiver.set(k, { receiver: k, approvedCLP: 0, refundedCLP: 0, netCLP: 0 }).get(k);
+    let fintocFeesCLP = 0;
+    const local = (d) => (d ? wallClock(new Date(d).getTime(), tz).date : null);
+    for (const r of rows) {
+      const sp = r._split;
+      if (!sp || sp.provider !== 'fintoc' || r.duplicate) continue;
+      const k = sp.platformReceiver || 'sin_receptor';
+      if (COUNTED.has(r.status) && inMonth(r.localDate)) {
+        bucket(k).approvedCLP += Number(sp.platformCLP) || 0;
+        fintocFeesCLP += Number(sp.fintocFeeCLP) || 0;
+      }
+      if (sp.reversedAt && inMonth(local(sp.reversedAt))) bucket(k).refundedCLP += Number(sp.platformCLP) || 0;
+    }
+    for (const v of byReceiver.values()) v.netCLP = v.approvedCLP - v.refundedCLP;
+    const receivers = [...byReceiver.values()].sort((x, y) => x.receiver.localeCompare(y.receiver));
+
+    const channelOf = (r) => (r.giftCard ? 'giftcard' : r.kind === 'deposit' ? 'deposit' : r.kind === 'local' ? 'local' : r._provider === 'fintoc' ? 'fintoc' : 'mercadopago');
+    const methodOf = (r) => {
+      const ch = channelOf(r);
+      if (ch === 'fintoc') return ['card', 'apple_pay'].includes(r._split?.paymentType) ? 'tarjeta' : r._split?.paymentType === 'banco_estado' ? 'banco_estado' : 'transferencia';
+      if (ch === 'deposit') return 'transferencia';
+      if (ch === 'giftcard') return r.kind === 'online' ? (r._provider === 'fintoc' ? 'fintoc' : 'mercadopago') : r.method;
+      return ch === 'local' ? r.method : 'mercadopago';
+    };
+    const byChannelMap = new Map();
+    for (const r of sales) {
+      const key = `${channelOf(r)}|${methodOf(r)}`;
+      const x = byChannelMap.get(key) || byChannelMap.set(key, { channel: channelOf(r), method: methodOf(r), count: 0, totalCLP: 0 }).get(key);
+      x.count += 1;
+      x.totalCLP += r.amountCLP;
+    }
+    /* Ventas fuera de Fintoc de las citas (seña y cobro en el local); las gift cards van en su propio canal. */
+    const offline = sales.filter((r) => !r.giftCard && (r.kind === 'deposit' || r.kind === 'local'));
+    const depositsCLP = sum(offline.filter((r) => r.kind === 'deposit'), (r) => r.amountCLP);
+    const localCLP = sum(offline.filter((r) => r.kind === 'local'), (r) => r.amountCLP);
+    const appliesOffline = /^(1|true)$/i.test(String(env.PLATFORM_FEE_APPLIES_OFFLINE || ''));
+    const charge = refunds.filter((r) => r.status === 'contracargo');
+    return {
+      boletas: {
+        voucherCount: vouchers.length,
+        voucherCLP: sum(vouchers, (r) => r.amountCLP),
+        emitidas: issued.length,
+        emitidasCLP: sum(issued, (r) => r.amountCLP),
+        pendientes: pending.length,
+        pendientesCLP: sum(pending, (r) => r.amountCLP),
+        ncEmitidas: creditNotesIssued.length,
+        ncPendientes: creditNotesPending.length,
+        cuadreOk: differences.length === 0,
+        diferencias: differences,
+      },
+      platform: { percent: cfg.percent ?? 10, byReceiver: receivers, totalCLP: sum(receivers, (r) => r.netCLP) },
+      fintocFeesCLP,
+      offlineSales: { depositsCLP, localCLP, platformFeePorLiquidarCLP: appliesOffline ? sum(offline, (r) => platformShare(r.amountCLP, cfg.percent ?? 10)) : null },
+      byChannel: [...byChannelMap.values()],
+      chargebacks: { count: charge.length, totalCLP: sum(charge, (r) => r.amountCLP) },
+      f29Note: F29_NOTE,
+    };
+  }
+
+  /* SPEC-70: columnas neutras (Mercado Pago o Fintoc) + "Pasarela" al final (no corre las demás). */
+  const CSV_HEADER = ['Fecha', 'Tipo', 'ID pago', 'Cita', 'Cliente', 'Barbero', 'Servicio', 'Método', 'Respaldo', 'N° documento', 'Monto', 'Neto (est.)', 'IVA (est.)', 'Comisión pasarela', 'Neto recibido', 'Modelo', 'Pasarela'];
 
   async function rendicionCsv(b, q = {}) {
     const s = await rendicion(b, q);
@@ -394,13 +530,14 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
         r.service?.name || '',
         r.methodLabel,
         BACKING_LABEL[r.backing] || '',
-        r.boletaNumber || (r.backing === 'voucher_mp' ? r.mp?.paymentId : '') || '',
+        r.boletaNumber || (['voucher_mp', 'voucher_fintoc'].includes(r.backing) ? r.mp?.paymentId : '') || '',
         sign * r.amountCLP,
         sign * t.netCLP,
         sign * t.ivaCLP,
         refund ? '' : r.mp?.feeCLP ?? '',
         refund ? '' : r.mp?.netReceivedCLP ?? '',
         MODEL_LABEL[r.taxModel || 'sin_dato'] || r.taxModel,
+        r.gateway === 'fintoc' ? 'Fintoc' : r.gateway === 'mercadopago' ? 'Mercado Pago' : '',
       ];
     };
     const rows = [CSV_HEADER, ...s.sales.map((r) => line(r, false)), ...s.refunds.map((r) => line(r, true))];
@@ -416,14 +553,41 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
       [`IVA${est}`, s.totals.ivaCLP],
       ['Comisiones MP', s.totals.mpFeesCLP],
       ['Neto recibido MP', s.totals.mpNetReceivedCLP],
-      ['Voucher MP', s.byBacking.voucher_mp.netCLP],
-      ['Boleta SII', s.byBacking.boleta_sii.netCLP],
-      ['Sin respaldo', s.byBacking.sin_respaldo.netCLP],
+      ...BACKINGS.map((k) => [BACKING_LABEL[k], s.byBacking[k].netCLP]),
       ['Cuadre', s.cuadre.ok ? 'OK' : 'Con diferencias', s.cuadre.approvedMinusRefundsCLP, s.cuadre.backedCLP],
       ...s.cuadre.differences.map((d) => ['Diferencia', d.date, d.appointmentId, d.amountCLP, d.message]),
       ['Advertencia', s.warning],
     );
+    /* SPEC-70: bloque de la fase 1 (mismas cifras que el panel). */
+    const f = s.fase1;
+    rows.push(
+      [],
+      ['Boletas (fase 1)', s.month],
+      ['Vouchers (valen como boleta)', f.boletas.voucherCount, f.boletas.voucherCLP],
+      ['Boletas manuales emitidas', f.boletas.emitidas, f.boletas.emitidasCLP],
+      ['Boletas manuales por emitir', f.boletas.pendientes, f.boletas.pendientesCLP],
+      ['Notas de crédito emitidas', f.boletas.ncEmitidas],
+      ['Notas de crédito por emitir', f.boletas.ncPendientes],
+      ['Cuadre boletas', f.boletas.cuadreOk ? 'OK' : 'Con diferencias'],
+      ...f.boletas.diferencias.map((d) => ['Diferencia boletas', d]),
+      ['Comisiones Fintoc', f.fintocFeesCLP],
+      ...f.platform.byReceiver.map((r) => [`${f.platform.percent} % plataforma (${r.receiver})`, r.approvedCLP, -r.refundedCLP, r.netCLP]),
+      [`${f.platform.percent} % plataforma total`, f.platform.totalCLP],
+      ['Ventas fuera de Fintoc: señas', f.offlineSales.depositsCLP],
+      ['Ventas fuera de Fintoc: local', f.offlineSales.localCLP],
+      ...(f.offlineSales.platformFeePorLiquidarCLP === null ? [] : [['Plataforma por liquidar fuera del sistema', f.offlineSales.platformFeePorLiquidarCLP]]),
+      ['Contracargos', f.chargebacks.count, f.chargebacks.totalCLP],
+      ...f.byChannel.map((c) => ['Canal', c.channel, c.method, c.count, c.totalCLP]),
+      ['F29', f.f29Note],
+    );
     return { month: s.month, csv: csvDocument(rows) };
+  }
+
+  /* SPEC-70 RN-15: ¿el cobro Fintoc lo respalda el voucher de la tarjeta? Misma regla que el TaxRecord
+     (fecha del pago aprobado, tipo de pago y FINTOC_CARD_VOUCHER_IS_BOLETA). */
+  function fintocVoucher(p) {
+    const at = p.paidAt || p.split?.paidAt || clock();
+    return classifyTaxRecord({ at, paymentType: p.split?.paymentType || p.mpPaymentType, env }).kind === 'voucher';
   }
 
   /* ─── Registrar (o corregir) el N° de la boleta emitida en el SII. */
@@ -438,13 +602,17 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
       const channel = p.method === 'online' ? 'online' : 'local';
       const approved = channel === 'online' ? p.status === 'pagado' : p.status === 'cobrado';
       if (!approved) throw new HttpError(409, 'not_approved', channel === 'online' ? 'Este pago en línea no está aprobado (o ya se reembolsó): no lleva boleta.' : 'Marca la cita como cobrada antes de registrar su boleta.');
-      /* Regla 3 (AC-04): una venta, un respaldo. */
+      /* Regla 3 (AC-04): una venta, un respaldo. SPEC-70: con Fintoc decide el voucher de la tarjeta. */
+      if (channel === 'online' && p.provider === 'fintoc') {
+        if (fintocVoucher(p)) throw new HttpError(409, 'already_backed', 'Este pago con tarjeta ya está respaldado por el comprobante de Fintoc (vale como boleta). Emitir además una boleta sería doble emisión.');
+        return p;
+      }
       if (p.taxDoc?.kind === 'voucher_mp' || !providerOf(p.taxModel).acceptsManual({ channel, amountCLP: a.pricing?.totalCLP })) {
         throw new HttpError(409, 'already_backed', 'Este pago ya está respaldado por el voucher de Mercado Pago. Emitir además una boleta sería doble emisión.');
       }
       return p;
     };
-    const before = check(current).taxDoc?.number || null;
+    const before = realFolio(check(current).taxDoc?.number);
     if (await Appointment.exists({ _id: { $ne: current._id }, businessId: b._id, 'payment.taxDoc.kind': 'boleta_sii', 'payment.taxDoc.number': number })) throw boletaClash();
     let appt;
     try {
@@ -458,6 +626,8 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
       if (isBoletaClash(err)) throw boletaClash();
       throw err;
     }
+    /* SPEC-70: puente con "Boletas por emitir" (la boleta del cobro queda emitida con este folio). */
+    await taxRecords?.syncFromTaxDoc(appt.toObject ? appt.toObject() : appt, { user });
     const row = rowsOf(appt.toObject(), b.timezone, by === 'admin' ? 'admin' : 'barber').find((r) => r.status === 'aprobado' && !r.duplicate);
     return { appt, before, payment: row ? strip(row) : null };
   }

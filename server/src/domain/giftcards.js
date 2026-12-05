@@ -21,6 +21,8 @@ import { TAX_DOCUMENT_PROVIDERS } from '../lib/taxDocuments.js';
 import { LOCAL_METHODS } from './tax.js';
 import { mpFees } from './payments.js';
 import { currentRates, quote } from './pricing.js';
+import { buildSplit, fintocNet, splitMatches } from './split.js';
+import { SPLIT_BLOCKING_ERRORS } from './fintocStatus.js';
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -127,10 +129,16 @@ export function createKeyedLimiter({ max, windowMs }, clock = Date.now) {
 }
 export const CHECK_LIMIT = { max: 10, windowMs: 10 * MIN };
 
-export function createGiftCards({ env = {}, clock = Date.now, logger = console, mailer = null, adminInbox = null, frontUrl = 'http://localhost:5173', fetchImpl = fetch, businessSlug = 'ws-style', taxProvider = TAX_DOCUMENT_PROVIDERS.voucher }) {
+export function createGiftCards({ env = {}, clock = Date.now, logger = console, mailer = null, adminInbox = null, frontUrl = 'http://localhost:5173', fetchImpl = fetch, businessSlug = 'ws-style', taxProvider = TAX_DOCUMENT_PROVIDERS.voucher, provider = null, fintoc = null, fintocStatus = null, taxRecords = null }) {
   const token = String(env.MP_ACCESS_TOKEN || '');
   const mp = createMercadoPagoClient({ accessToken: token, fetchImpl, baseUrl: env.MP_API_BASE || undefined });
-  const ready = Boolean(token);
+  /* SPEC-70 RN-04: la venta en línea sigue la misma bandera que las citas. Sin `provider` (tests de
+     SPEC-60 que arman el módulo a mano) se mantiene Mercado Pago si hay token. */
+  const active = provider || (token ? 'mercadopago' : 'none');
+  const mpReady = Boolean(token);
+  const fintocReady = Boolean(fintoc?.configured);
+  const onlineReady = () => (active === 'fintoc' ? fintocReady && Boolean(fintocStatus?.available().ok) : active === 'mercadopago' ? mpReady : false);
+  const isFintoc = (card) => card?.payment?.provider === 'fintoc';
   const site = String(env.PUBLIC_SITE_URL || frontUrl).replace(/\/$/, '');
   const apiPublic = String(env.API_PUBLIC_URL || '').replace(/\/$/, '');
   const notificationUrl = String(env.MP_NOTIFICATION_URL || (apiPublic ? apiPublic + '/api/payments/mp/webhook' : ''));
@@ -144,7 +152,7 @@ export function createGiftCards({ env = {}, clock = Date.now, logger = console, 
 
   const settingsOf = (b) => ({ onlineEnabled: Boolean(b?.giftCards?.onlineEnabled), validityMonths: b?.giftCards?.validityMonths ?? DEFAULT_VALIDITY_MONTHS });
   /* Lo que ve la landing y la página /wstyle/regalar/ (AC-10). */
-  const publicInfo = (b) => ({ online: settingsOf(b).onlineEnabled && ready, quickAmounts: QUICK_AMOUNTS, minCLP: MIN_AMOUNT, maxCLP: MAX_AMOUNT, maxMessage: MAX_MESSAGE });
+  const publicInfo = (b) => ({ online: settingsOf(b).onlineEnabled && onlineReady(), provider: active, quickAmounts: QUICK_AMOUNTS, minCLP: MIN_AMOUNT, maxCLP: MAX_AMOUNT, maxMessage: MAX_MESSAGE });
   const cardUrl = (card) => `${site}/wstyle/regalo/?t=${card.token}`;
 
   async function alert(kind, title, body, card = null) {
@@ -213,6 +221,8 @@ export function createGiftCards({ env = {}, clock = Date.now, logger = console, 
   async function purchase(user, body) {
     if (!user) throw new HttpError(401, 'unauthorized', 'Inicia sesión para comprar una gift card');
     const b = await business();
+    /* RN-03: con Fintoc sin split disponible → 503 split_unavailable, sin crear sesión (y alerta). */
+    if (active === 'fintoc' && settingsOf(b).onlineEnabled) await ensureSplit();
     if (!publicInfo(b).online) throw new HttpError(409, 'giftcards_offline', 'Por ahora las gift cards se venden en el local');
     const input = await parseInput(b, body);
     const now = clock();
@@ -241,7 +251,57 @@ export function createGiftCards({ env = {}, clock = Date.now, logger = console, 
     return { id: String(card._id), ...pref, pricing: card.pricing };
   }
 
+  async function ensureSplit() {
+    const a = fintocReady && fintocStatus ? await fintocStatus.ensureFresh() : { ok: false, reason: 'not_configured' };
+    if (a.ok) return;
+    await fintocStatus?.alertOnce(a.reason || 'not_configured');
+    throw new HttpError(503, 'split_unavailable', 'El pago en línea no está disponible. Puedes comprarla en el local.', { reason: a.reason || 'not_configured' });
+  }
+
+  /* SPEC-70: compra en línea con Fintoc Split (base = total de la compra, metadata.gift_card_id). */
+  async function checkoutFintoc(card, user, now = clock()) {
+    await ensureSplit();
+    const prev = card.payment?.fintoc?.checkoutSessionId;
+    if (prev) {
+      try {
+        await fintoc.expireCheckoutSession(prev);
+      } catch (err) {
+        /* 4xx = la sesión ya no está abierta (pagada o vencida): se sigue. Otro error: no se abre una
+           segunda sesión que el cliente podría pagar además de la primera (igual que la cita). */
+        if (!(err.status >= 400 && err.status < 500)) {
+          logger.error(`[fintoc] no se pudo expirar la sesión anterior · gift card ${card._id}: ${err.status ?? ''} ${err.message}`);
+          throw new HttpError(502, 'payment_provider_error', 'No pudimos abrir Fintoc. Reintenta en unos minutos.');
+        }
+        logger.warn?.(`[fintoc] sesión anterior de la gift card ${card._id}: ${err.status ?? ''} ${err.code ?? ''}`);
+      }
+    }
+    const bumped = await GiftCard.findOneAndUpdate({ _id: card._id }, { $inc: { 'payment.attempts': 1 } }, { new: true, projection: { 'payment.attempts': 1 } });
+    const attempt = bumped?.payment?.attempts ?? 1;
+    const cfg = fintocStatus.config;
+    const split = buildSplit({ base: card.pricing.totalCLP, percent: cfg.percent, rootId: cfg.rootId, platformId: cfg.platformId, autoFee: cfg.autoFee });
+    const back = (r) => `${site}/wstyle/regalar/?gc=${card._id}&pago=${r}`;
+    const expiresAt = Math.max(card.createdAt.getTime() + PENDING_TTL_HOURS * HOUR, now + 10 * MIN);
+    try {
+      const cs = await fintoc.createCheckoutSession(
+        { amount: card.pricing.totalCLP, currency: 'CLP', success_url: back('success'), cancel_url: back('cancel'), customer_email: card.buyerEmail || user?.email, metadata: { gift_card_id: String(card._id) }, expires_at: new Date(expiresAt).toISOString(), split: split.entries },
+        { idempotencyKey: `wsstyle-gc-${card._id}-${attempt}` }
+      );
+      const sentSplit = { entries: split.entries, provider: 'fintoc', mode: fintoc.mode, checkoutSessionId: String(cs.id), platformEntityId: cfg.platformId, platformReceiver: cfg.receiver, rootEntityId: cfg.rootId, percent: split.percent, platformCLP: split.platformCLP, sellerCLP: split.sellerCLP };
+      await GiftCard.updateOne({ _id: card._id }, { $set: { 'payment.provider': 'fintoc', 'payment.fintoc.checkoutSessionId': String(cs.id), 'payment.fintoc.sentSplit': sentSplit } });
+      logger.log(`[fintoc] sesión ${cs.id} · gift card ${card._id}`);
+      return { initPoint: cs.redirect_url, provider: 'fintoc' };
+    } catch (err) {
+      logger.error(`[fintoc] sesión de gift card falló · ${card._id}: ${err.status ?? ''} ${err.code ?? ''}`);
+      if (SPLIT_BLOCKING_ERRORS.includes(err.code)) {
+        await fintocStatus.latch(err.code);
+        throw new HttpError(503, 'split_unavailable', 'El pago en línea no está disponible. Puedes comprarla en el local.', { reason: err.code });
+      }
+      throw new HttpError(502, 'payment_provider_error', 'No pudimos abrir Fintoc. Reintenta en unos minutos.');
+    }
+  }
+
   async function checkout(card, user, now = clock()) {
+    if (active === 'fintoc') return checkoutFintoc(card, user, now);
     const bumped = await GiftCard.findOneAndUpdate({ _id: card._id }, { $inc: { 'payment.attempts': 1 } }, { new: true, projection: { 'payment.attempts': 1 } });
     const attempt = bumped?.payment?.attempts ?? 1;
     const back = (r) => `${site}/wstyle/regalar/?gc=${card._id}&pago=${r}`;
@@ -276,7 +336,8 @@ export function createGiftCards({ env = {}, clock = Date.now, logger = console, 
     if (!user) throw new HttpError(401, 'unauthorized', 'Inicia sesión');
     const card = await ownCard(user, id);
     if (card.status !== 'pendiente_pago' || card.discardedAt) throw new HttpError(409, 'invalid_state', 'Esta gift card ya no espera un pago');
-    if (!ready) throw new HttpError(503, 'payments_not_configured', 'El pago en línea no está disponible');
+    if (active === 'fintoc') return checkoutFintoc(card, user);
+    if (active !== 'mercadopago' || !mpReady) throw new HttpError(503, 'payments_not_configured', 'El pago en línea no está disponible');
     return checkout(card, user);
   }
 
@@ -291,12 +352,12 @@ export function createGiftCards({ env = {}, clock = Date.now, logger = console, 
   async function purchaseStatus(user, id) {
     if (!user) throw new HttpError(401, 'unauthorized', 'Inicia sesión');
     let card = await ownCard(user, id);
-    if (card.status === 'pendiente_pago' && ready) {
+    if (card.status === 'pendiente_pago' && (isFintoc(card) ? fintocReady : mpReady)) {
       const now = clock();
       if (now - (lastViewSync.get(String(card._id)) ?? -Infinity) >= VIEW_SYNC_MS) {
         lastViewSync.set(String(card._id), now);
         if (lastViewSync.size > 1000) lastViewSync.delete(lastViewSync.keys().next().value);
-        await reconcileOne(card._id, 'view').catch((err) => logger.error(`[mp] gift card ${card._id}: ${err.message}`));
+        await (isFintoc(card) ? reconcileFintocOne(card._id, 'view') : reconcileOne(card._id, 'view')).catch((err) => logger.error(`[pagos] gift card ${card._id}: ${err.message}`));
         card = await GiftCard.findById(card._id);
       }
     }
@@ -463,10 +524,12 @@ export function createGiftCards({ env = {}, clock = Date.now, logger = console, 
     }
   }
 
-  async function applyEvent({ card, p, mpId, status, amountOk }) {
+  async function applyEvent({ card, p, mpId, status, amountOk, fx = null }) {
     const now = clock();
+    const lbl = fx ? 'Fintoc' : 'Mercado Pago';
+    const paidAt = fx?.paidAt || now;
     if (!card) {
-      if (status === 'approved') await alert('payment_orphan', `Pago de gift card sin tarjeta (${money(p.transaction_amount)})`, `El pago ${mpId} no corresponde a ninguna gift card. Revísalo en Mercado Pago.`);
+      if (status === 'approved') await alert('payment_orphan', `Pago de gift card sin tarjeta (${money(p.transaction_amount)})`, `El pago ${mpId} no corresponde a ninguna gift card. Revísalo en ${lbl}.`);
       return 'orphan';
     }
     if (!amountOk) {
@@ -475,10 +538,12 @@ export function createGiftCards({ env = {}, clock = Date.now, logger = console, 
       return 'mismatch';
     }
     if (status === 'approved') {
-      const fees = mpFees(p);
+      /* SPEC-70: con Fintoc, neto = parte de la barbería − comisión de Fintoc. */
+      const fees = fx ? fintocNet({ amountCLP: p.transaction_amount, split: fx.split, feeCLP: fx.feeCLP }) : mpFees(p);
       const b = await Business.findById(card.businessId).lean();
       const months = card.validityMonths || settingsOf(b).validityMonths;
-      const taxDoc = taxProvider.automaticFor({ channel: 'online', mpPaymentId: mpId, amountCLP: Math.round(Number(p.transaction_amount) || 0), at: new Date(now) });
+      /* SPEC-70: con Fintoc el respaldo vive en TaxRecord, no en taxDoc. */
+      const taxDoc = fx ? null : taxProvider.automaticFor({ channel: 'online', mpPaymentId: mpId, amountCLP: Math.round(Number(p.transaction_amount) || 0), at: new Date(now) });
       const upd = await GiftCard.findOneAndUpdate(
         { _id: card._id, status: 'pendiente_pago' },
         {
@@ -488,36 +553,40 @@ export function createGiftCards({ env = {}, clock = Date.now, logger = console, 
             expiresAt: addMonths(now, months),
             'payment.mpPaymentId': mpId,
             'payment.mpStatus': 'approved',
-            'payment.paidAt': new Date(now),
+            'payment.paidAt': new Date(paidAt),
             'payment.amountCLP': Math.round(Number(p.transaction_amount) || 0),
             'payment.mpFeeCLP': fees.feeCLP,
             'payment.mpNetCLP': fees.netCLP,
             'payment.taxModel': taxProvider.id,
             ...(taxDoc ? { 'payment.taxDoc': taxDoc } : {}),
+            ...(fx ? { 'payment.provider': 'fintoc', 'payment.split': { ...fx.split, paymentIntentId: mpId, paymentType: fx.paymentType, fintocFeeCLP: fx.feeCLP } } : {}),
           },
           $unset: { discardedAt: 1 },
-          $push: { movements: { kind: 'activacion', amountCLP: card.amountCLP, balanceCLP: card.balanceCLP, by: 'system', reason: `Pago aprobado en Mercado Pago (${mpId})`, at: new Date(now) } },
+          $push: { movements: { kind: 'activacion', amountCLP: card.amountCLP, balanceCLP: card.balanceCLP, by: 'system', reason: `Pago aprobado en ${lbl} (${mpId})`, at: new Date(now) } },
         },
         { new: true }
       );
       if (!upd) {
         if (card.payment?.mpPaymentId === mpId) return 'ignored';
-        await alert('payment_duplicate', `Gift card pagada dos veces: ${money(p.transaction_amount)}`, `Gift card ${card.code} ya estaba pagada (pago ${card.payment?.mpPaymentId || '—'}). Reembolsa el pago ${mpId} desde Mercado Pago.`, card);
+        await alert('payment_duplicate', `Gift card pagada dos veces: ${money(p.transaction_amount)}`, `Gift card ${card.code} ya estaba pagada (pago ${card.payment?.mpPaymentId || '—'}). Reembolsa el pago ${mpId} desde ${lbl}.`, card);
         return 'duplicate';
       }
+      if (fx) await taxRecords?.recordGiftSale(upd.toObject ? upd.toObject() : upd, { paymentType: fx.paymentType, provider: 'fintoc', at: paidAt });
       await sendCard(upd, upd.buyerEmail);
       return 'activated';
     }
     if (status === 'refunded') {
       if (card.payment?.mpPaymentId !== mpId || card.payment?.refundedAt) return 'ignored';
+      /* RN-08: con split, el 10 % de la plataforma queda revertido en el mes del reembolso. */
+      const reversed = card.payment?.split ? { 'payment.split.reversedAt': new Date(now) } : {};
       const untouched = card.balanceCLP === card.amountCLP && !card.movements?.some((m) => m.kind === 'canje');
       if (untouched && card.status !== 'anulada') {
-        await GiftCard.updateOne({ _id: card._id }, { $set: { status: 'anulada', voidReason: 'Compra reembolsada en Mercado Pago', 'payment.refundedAt': new Date(now), 'payment.mpStatus': 'refunded' }, $push: { movements: { kind: 'reembolso', amountCLP: 0, by: 'system', reason: 'Compra reembolsada en Mercado Pago', at: new Date(now) } } });
+        await GiftCard.updateOne({ _id: card._id }, { $set: { status: 'anulada', voidReason: `Compra reembolsada en ${lbl}`, 'payment.refundedAt': new Date(now), 'payment.mpStatus': 'refunded', ...reversed }, $push: { movements: { kind: 'reembolso', amountCLP: 0, by: 'system', reason: `Compra reembolsada en ${lbl}`, at: new Date(now) } } });
         return 'refunded';
       }
       /* RN-08: ya se usó → se bloquea y se avisa. */
-      await GiftCard.updateOne({ _id: card._id }, { $set: { blocked: true, 'payment.refundedAt': new Date(now), 'payment.mpStatus': 'refunded' }, $push: { movements: { kind: 'reembolso', amountCLP: 0, by: 'system', reason: 'Compra reembolsada después de usarse: bloqueada', at: new Date(now) } } });
-      await alert('giftcard_refunded_used', `Gift card ${card.code} reembolsada después de usarse`, `La compra (${money(card.pricing?.totalCLP)}) se reembolsó en Mercado Pago, pero la tarjeta ya se había usado. Quedó bloqueada. Revisa las citas donde se usó.`, card);
+      await GiftCard.updateOne({ _id: card._id }, { $set: { blocked: true, 'payment.refundedAt': new Date(now), 'payment.mpStatus': 'refunded', ...reversed }, $push: { movements: { kind: 'reembolso', amountCLP: 0, by: 'system', reason: 'Compra reembolsada después de usarse: bloqueada', at: new Date(now) } } });
+      await alert('giftcard_refunded_used', `Gift card ${card.code} reembolsada después de usarse`, `La compra (${money(card.pricing?.totalCLP)}) se reembolsó en ${lbl}, pero la tarjeta ya se había usado. Quedó bloqueada. Revisa las citas donde se usó.`, card);
       return 'refunded_blocked';
     }
     if (status === 'charged_back') {
@@ -527,10 +596,99 @@ export function createGiftCards({ env = {}, clock = Date.now, logger = console, 
       return 'charged_back';
     }
     if (status === 'in_mediation') {
-      await alert('payment_dispute', 'Pago de gift card en disputa', `Gift card ${card.code} · pago ${mpId}. Revisa el reclamo en Mercado Pago.`, card);
+      await alert('payment_dispute', 'Pago de gift card en disputa', `Gift card ${card.code} · pago ${mpId}. Revisa el reclamo en ${lbl}.`, card);
       return 'alerted';
     }
     return 'ignored';
+  }
+
+  /* ─── SPEC-70: pagos de Fintoc de una compra (metadata.gift_card_id). Misma verificación que la cita. */
+  const sameSplit = splitMatches;
+  const FINTOC_MAP = { succeeded: 'approved', failed: 'rejected', rejected: 'rejected', expired: 'rejected' };
+  async function applyFintoc(pi, via, { expectGiftCardId = null } = {}) {
+    const piId = String(pi?.id || '');
+    const raw = String(pi?.status || '');
+    if (!piId || !raw) return 'invalid';
+    const status = FINTOC_MAP[raw] || 'in_process';
+    /* Respaldo: sin metadata en el Payment Intent vale la tarjeta de la sesión. Si las dos existen y no
+       coinciden, el pago no se aplica a ninguna (igual que la cita). */
+    const metaId = pi.metadata?.gift_card_id ? String(pi.metadata.gift_card_id) : null;
+    const metaMismatch = Boolean(metaId && expectGiftCardId && metaId !== String(expectGiftCardId));
+    const _id = oid(metaId || expectGiftCardId);
+    const biz = await business().catch(() => null);
+    const card = _id && biz ? await GiftCard.findOne({ _id, businessId: biz._id }).lean() : null;
+    const sent = card?.payment?.fintoc?.sentSplit;
+    const amountOk = Boolean(card) && !metaMismatch && pi.currency === 'CLP' && Math.round(Number(pi.amount)) === card.pricing?.totalCLP && (status !== 'approved' || (sent && sameSplit(sent.entries, pi.split_applied)));
+    let event;
+    try {
+      event = await PaymentEvent.create({ businessId: card?.businessId, giftCardId: card?._id, provider: 'fintoc', mpPaymentId: piId, status, amount: Number(pi.amount) || 0, currency: pi.currency, via });
+    } catch (err) {
+      if (isDuplicateKey(err)) return 'duplicate';
+      throw err;
+    }
+    try {
+      const p = { id: piId, status, transaction_amount: Number(pi.amount) || 0, currency_id: pi.currency };
+      const fx = { paidAt: Date.parse(pi.transaction_date || pi.created_at || '') || null, paymentType: String(pi.payment_type || '') || null, feeCLP: pi.fee === null || pi.fee === undefined ? null : Math.round(Number(pi.fee)), split: sent ? { provider: 'fintoc', mode: sent.mode || null, checkoutSessionId: sent.checkoutSessionId, platformEntityId: sent.platformEntityId, platformReceiver: sent.platformReceiver, rootEntityId: sent.rootEntityId, percent: sent.percent, platformCLP: sent.platformCLP, sellerCLP: sent.sellerCLP } : null };
+      const outcome = await applyEvent({ card, p, mpId: piId, status, amountOk, fx });
+      await PaymentEvent.updateOne({ _id: event._id }, { outcome });
+      return outcome;
+    } catch (err) {
+      await PaymentEvent.deleteOne({ _id: event._id }).catch(() => {});
+      throw err;
+    }
+  }
+
+  /* Reembolso de una compra hecho desde el dashboard de Fintoc (refund.succeeded). */
+  async function applyFintocRefund(rf, via) {
+    const piId = String(rf?.resource_id || '');
+    const card = piId ? await GiftCard.findOne({ 'payment.mpPaymentId': piId }).lean() : null;
+    if (!card) return 'orphan';
+    if (String(rf.status) !== 'succeeded') return 'ignored';
+    try {
+      await PaymentEvent.create({ businessId: card.businessId, giftCardId: card._id, provider: 'fintoc', mpPaymentId: String(rf.id), status: 'refund_succeeded', amount: Number(rf.amount) || 0, currency: 'CLP', via });
+    } catch (err) {
+      if (isDuplicateKey(err)) return 'duplicate';
+      throw err;
+    }
+    const out = await applyEvent({ card, p: { id: piId, status: 'refunded', transaction_amount: rf.amount, currency_id: 'CLP' }, mpId: piId, status: 'refunded', amountOk: true, fx: {} });
+    /* Solo si hubo transición (un refund repetido o ajeno no toca las boletas). */
+    if (['refunded', 'refunded_blocked'].includes(out)) await taxRecords?.onRefund({ businessId: card.businessId, sourceKey: `giftcard:${card._id}`, at: clock() });
+    return out;
+  }
+
+  /* Disputa (contracargo) de una compra pagada con Fintoc: se relee el Payment Intent; alerta siempre y
+     lost/expired → contracargo (tarjeta bloqueada, igual que el charged_back de Mercado Pago). */
+  async function applyFintocDispute(d, st, via) {
+    const piId = String(d?.payment_intent?.id ?? d?.payment_intent ?? d?.payment_intent_id ?? d?.resource_id ?? '');
+    const card = piId ? await GiftCard.findOne({ 'payment.mpPaymentId': piId }).lean() : null;
+    if (!card) return 'orphan';
+    const live = await fintoc.getPaymentIntent(piId);
+    const bodyAmount = d.amount === undefined || d.amount === null ? null : Math.round(Number(d.amount));
+    if (String(live?.id || '') !== piId || live.status !== 'succeeded' || (bodyAmount !== null && bodyAmount !== Math.round(Number(live.amount)))) {
+      await alert('payment_dispute_mismatch', 'Aviso de contracargo que no calza con el pago', `Gift card ${card.code} · pago ${piId}: el aviso de disputa (${st}) no calza con lo que informa Fintoc. No se cambió nada.`, card);
+      return 'mismatch';
+    }
+    try {
+      await PaymentEvent.create({ businessId: card.businessId, giftCardId: card._id, provider: 'fintoc', mpPaymentId: String(d.id || piId), status: `dispute_${st}`, amount: Number(live.amount) || 0, currency: 'CLP', via });
+    } catch (err) {
+      if (isDuplicateKey(err)) return 'duplicate';
+      throw err;
+    }
+    const p = { id: piId, status: st, transaction_amount: Number(live.amount) || 0, currency_id: 'CLP' };
+    if (['lost', 'expired'].includes(st)) return applyEvent({ card, p, mpId: piId, status: 'charged_back', amountOk: true, fx: {} });
+    await alert('payment_dispute', `Contracargo de una gift card: ${st === 'waiting_documentation' ? 'esperando documentos' : st === 'in_review' ? 'en revisión' : st}`, `Gift card ${card.code} · pago ${piId}. Responde la disputa en el dashboard de Fintoc (https://dashboard.fintoc.com).`, card);
+    return 'alerted';
+  }
+
+  async function reconcileFintocOne(id, via) {
+    const card = await GiftCard.findById(id, { payment: 1 }).lean();
+    const csId = card?.payment?.fintoc?.checkoutSessionId;
+    if (!csId) return 0;
+    const cs = await fintoc.getCheckoutSession(csId);
+    const piId = cs.payment_resource?.payment_intent?.id;
+    if (!piId) return 0;
+    const out = await applyFintoc(await fintoc.getPaymentIntent(piId), via, { expectGiftCardId: cs.metadata?.gift_card_id || String(id) });
+    return ['duplicate', 'ignored', 'invalid'].includes(out) ? 0 : 1;
   }
 
   async function reconcileOne(id, via) {
@@ -549,12 +707,22 @@ export function createGiftCards({ env = {}, clock = Date.now, logger = console, 
   }
 
   async function reconcile() {
-    if (!ready) return { checked: 0, applied: 0 };
+    if (!mpReady && !fintocReady) return { checked: 0, applied: 0 };
     const since = new Date(clock() - 48 * HOUR);
-    const list = await GiftCard.find({ status: 'pendiente_pago', createdAt: { $gte: since } }, { _id: 1 }).limit(200).lean();
+    const list = await GiftCard.find({ status: 'pendiente_pago', createdAt: { $gte: since } }, { _id: 1, 'payment.provider': 1 }).limit(200).lean();
     let applied = 0;
-    for (const c of list) applied += await reconcileOne(c._id, 'reconcile').catch(() => 0);
-    return { checked: list.length, applied };
+    let checked = 0;
+    for (const c of list) {
+      if (isFintoc(c)) {
+        if (!fintocReady) continue;
+        checked++;
+        applied += await reconcileFintocOne(c._id, 'reconcile').catch(() => 0);
+      } else if (mpReady) {
+        checked++;
+        applied += await reconcileOne(c._id, 'reconcile').catch(() => 0);
+      }
+    }
+    return { checked, applied };
   }
 
   /* ─── Tarea periódica: vencidas (RN-03) y compras sin pagar de más de 24 h (RN-08). */
@@ -676,6 +844,8 @@ export function createGiftCards({ env = {}, clock = Date.now, logger = console, 
       createdByUserId: user._id,
     });
     await audit(user, b, 'giftcard.issue', card, `${card.code} · ${money(card.amountCLP)} · ${LOCAL_METHODS[input.localMethod]}`, null, { status: 'activa', amountCLP: card.amountCLP });
+    /* SPEC-70 RN-14: la venta de la gift card lleva su boleta manual (la parte canjeada en una cita no). */
+    await taxRecords?.recordGiftSale(card.toObject ? card.toObject() : card);
     if (input.email) await sendCard(card, input.email);
     return detail(card._id);
   }
@@ -740,7 +910,9 @@ export function createGiftCards({ env = {}, clock = Date.now, logger = console, 
   }
 
   return {
-    ready,
+    get ready() {
+      return onlineReady();
+    },
     settingsOf,
     publicInfo,
     purchase,
@@ -755,6 +927,9 @@ export function createGiftCards({ env = {}, clock = Date.now, logger = console, 
     revert,
     afterChange,
     applyPayment,
+    applyFintoc,
+    applyFintocRefund,
+    applyFintocDispute,
     reconcile,
     runTasks,
     list,

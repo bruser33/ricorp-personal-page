@@ -357,3 +357,47 @@ button.adm-row:hover { border-color: var(--brass-soft); }
   .kit-print { display: block; }
   .kit-print img { display: block; object-fit: contain; break-inside: avoid; }
 }
+
+/* ─── SPEC-70: Fintoc (cobros en línea con split), boletas por emitir y rendición fase 1 */
+.adm-nav__n--boletas { margin-left: 4px; background: #e0a86b; }
+.adm-refund-note { color: #e0c08f; }
+.adm-refund-account { margin-top: 12px; }
+.fin-status .adm-mp { overflow-wrap: anywhere; }
+.fin-status__dl { margin-top: 14px; }
+.fin-status__hint { font-size: 14px; max-width: 70ch; }
+.fin-receivers { display: grid; gap: 10px; margin: 0 0 12px; padding: 0; list-style: none; }
+.fin-receiver { min-width: 0; padding: 12px 14px; border: 1px solid var(--brass-line); border-left-width: 3px; border-radius: 4px; background: var(--graphite); }
+.fin-receiver--ok { border-left-color: #7fb98a; }
+.fin-receiver--wait { border-left-color: #e0c08f; }
+.fin-receiver--warn { border-left-color: #e0806b; }
+.fin-receiver p { margin: 0; overflow-wrap: anywhere; }
+.fin-receiver__d { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px !important; font-size: 14px; color: #cfc7bb; }
+.fin-lines { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.fin-lines li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 10px 14px; border: 1px solid var(--brass-line); border-radius: 4px; }
+.fin-lines li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.fin-hint { font-size: 14px; max-width: 70ch; }
+.fin-f29 { margin: 18px 0 0; max-width: 70ch; color: #cfc7bb; }
+.bol-lead { max-width: 70ch; font-size: 14px; }
+.bol-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.bol-card { min-width: 0; padding: 14px 16px; border: 1px solid var(--brass-line); border-radius: 4px; background: var(--graphite); }
+.bol-card[data-status="por_emitir"] { border-left: 3px solid #e0a86b; }
+.bol-card__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.bol-card__t { margin: 0; overflow-wrap: anywhere; }
+.bol-fields { display: grid; gap: 6px 18px; margin: 0 0 12px; }
+.bol-field { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 10px; align-items: baseline; min-width: 0; }
+.bol-field dt { color: #8e877d; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+.bol-field dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; overflow-wrap: anywhere; min-width: 0; }
+.bol-field dd > span { min-width: 0; }
+.bol-copy { flex: none; min-height: 32px; font-size: 13px; }
+.bol-card__issued { font-size: 14px; }
+.bol-form__grid { display: grid; gap: 0 14px; }
+@media (max-width: 699px) {
+  .bol-field { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+@media (min-width: 700px) {
+  .bol-form__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 520px; }
+}
+@media (min-width: 1000px) {
+  .bol-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fin-receivers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

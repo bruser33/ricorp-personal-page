@@ -36,9 +36,10 @@ export function saleLines(pricing = {}, serviceName = 'Servicio') {
 
 /* Formas de cobro en el local (flujo 2 de la spec). */
 export const LOCAL_METHODS = { efectivo: 'Efectivo', transferencia: 'Transferencia', tarjeta: 'Tarjeta (POS del local)' };
-export const METHOD_LABEL = { mercadopago: 'Mercado Pago', local: 'En el local', ...LOCAL_METHODS };
+export const METHOD_LABEL = { mercadopago: 'Mercado Pago', fintoc: 'Fintoc', local: 'En el local', ...LOCAL_METHODS };
 
-export const BACKING_LABEL = { voucher_mp: 'Voucher MP', boleta_sii: 'Boleta SII', sin_respaldo: 'Sin respaldo' };
+/* SPEC-70: con Fintoc el respaldo lo dice el TaxRecord: voucher de la tarjeta o boleta manual por emitir. */
+export const BACKING_LABEL = { voucher_mp: 'Voucher MP', voucher_fintoc: 'Voucher Fintoc', boleta_sii: 'Boleta SII', por_emitir: 'Por emitir', sin_respaldo: 'Sin respaldo' };
 
 /* Folio de la boleta: entero positivo (acepta "N° 1.234", "#42"). null = inválido. */
 export function parseBoletaNumber(raw) {

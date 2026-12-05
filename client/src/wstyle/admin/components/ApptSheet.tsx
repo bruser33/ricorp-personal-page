@@ -8,8 +8,9 @@ import { Notice, StatusPill } from '../../agenda/components/ui';
 import { ReferenceSummary } from '../../agenda/components/StylePhotos';
 import { clp, dayMonthTime, localDate, localTime, prettyPhone } from '../../agenda/util';
 import Sheet from '../../pro/components/Sheet';
-import { admin, type AdminAppointment } from '../api';
-import { paymentLabel } from '../util';
+import { admin, type AdminAppointment, type RefundBankAccount } from '../api';
+import { needsRefundAccount, paymentLabel, refundAccountProblem } from '../util';
+import { providerName, REFUND_IN_PROGRESS_TEXT } from '../../payments';
 import { ReasonForm } from './common';
 import { scheduleNoShow, usePendingNoShow } from '../../pro/undo';
 
@@ -31,6 +32,10 @@ export default function ApptSheet({ id, onClose, onChanged }: { id: string; onCl
   const [target, setTarget] = useState('');
   const [when, setWhen] = useState('');
   const [collected, setCollected] = useState(true);
+  // SPEC-70 CB-06: cuenta del cliente para reembolsar un pago con Botón BancoEstado (solo en memoria, no se guarda).
+  const [account, setAccount] = useState<RefundBankAccount>({ holderId: '', institutionId: '', accountType: '', accountNumber: '' });
+  const [accountErr, setAccountErr] = useState<string | null>(null);
+  const [refundCode, setRefundCode] = useState<string | null>(null);
   const col = useCollect();
   const [minWhen] = useState(() => `${localDate(Date.now())}T${localTime(Date.now())}`);
   const pending = usePendingNoShow()?.id === id;
@@ -41,7 +46,8 @@ export default function ApptSheet({ id, onClose, onChanged }: { id: string; onCl
     return () => { alive = false; };
   }, [id]);
 
-  async function run(fn: () => Promise<AdminAppointment>) {
+  // Devuelve si la acción salió bien (el error ya queda en pantalla).
+  async function run(fn: () => Promise<AdminAppointment>): Promise<boolean> {
     setBusy(true);
     setErr(null);
     try {
@@ -49,8 +55,10 @@ export default function ApptSheet({ id, onClose, onChanged }: { id: string; onCl
       setAppt(a);
       setMode(null);
       onChanged(a);
+      return true;
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Algo salió mal');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -94,15 +102,19 @@ export default function ApptSheet({ id, onClose, onChanged }: { id: string; onCl
           {/* SPEC-38: el admin ve las dos partes de la tarifa de servicio por separado. */}
           <dt>Total</dt>
           <dd>
-            <dl className="ag-breakdown adm-breakdown" data-breakdown="admin"><PriceBreakdown pricing={appt.pricing} serviceName={appt.service.name} split /></dl>
+            <dl className="ag-breakdown adm-breakdown" data-breakdown="admin"><PriceBreakdown pricing={appt.pricing} serviceName={appt.service.name} split provider={pay.method === 'online' ? pay.provider ?? 'mercadopago' : null} /></dl>
             {appt.pricing.feesIncluded && <span className="ag-muted">Parte del barbero: {clp.format(appt.pricing.barberCLP ?? appt.pricing.priceCLP + appt.pricing.surchargeCLP)}</span>}
             {!!appt.pricing.internalFeeCLP && <span className="ag-muted">Comisión interna (no cobrada al cliente): {clp.format(appt.pricing.internalFeeCLP)}</span>}
           </dd>
           <dt>Pago</dt>
           <dd data-payment={pay.status}>
-            {pay.method === 'local' ? 'En el local' : 'En línea · Mercado Pago'} · {paymentLabel(pay)}
+            {pay.method === 'local' ? 'En el local' : `En línea · ${providerName(pay.provider)}`} · {paymentLabel(pay)}
             {pay.localMethod && <span className="ag-muted"> · {LOCAL_LABEL[pay.localMethod] ?? pay.localMethod}</span>}
-            {pay.mpPaymentId && <span className="ag-muted"> · pago {pay.mpPaymentId}</span>}
+            {pay.provider === 'fintoc'
+              ? (pay.operationId || pay.mpPaymentId) && <span className="ag-muted" data-operation-id=""> · operación {pay.operationId || pay.mpPaymentId}</span>
+              : pay.mpPaymentId && <span className="ag-muted"> · pago {pay.mpPaymentId}</span>}
+            {pay.boletaFolio && <span className="ag-muted" data-boleta-folio=""> · Boleta N° {pay.boletaFolio}</span>}
+            {pay.status === 'reembolso_en_curso' && pay.provider === 'fintoc' && <span className="adm-refund-note" role="status" data-refund-progress=""> · {REFUND_IN_PROGRESS_TEXT}</span>}
             {pay.backing && <span className="ag-muted" data-backing={pay.backing.kind}> · {pay.backing.label}</span>}
             {pay.refundError && <span className="adm-refund-err" role="alert"> · Último intento de reembolso falló: {pay.refundError}</span>}
           </dd>
@@ -174,11 +186,29 @@ export default function ApptSheet({ id, onClose, onChanged }: { id: string; onCl
 
         {typeof mode === 'object' && mode !== null && (
           <div className="adm-inline" role="group" aria-label="Confirmar reembolso">
-            <p>Se devolverá el total pagado ({clp.format(appt.pricing.dueCLP ?? appt.pricing.totalCLP)}) en Mercado Pago{mode.refund ? ` del pago ${mode.refund}` : ''}. El cliente recibe un correo. No se puede deshacer.</p>
+            {pay.provider === 'fintoc' && !mode.refund
+              ? <p>Se pedirá a Fintoc la devolución del total pagado ({clp.format(appt.pricing.dueCLP ?? appt.pricing.totalCLP)}). Queda "Reembolso en curso" hasta que Fintoc lo confirme (si un receptor no tiene saldo, Fintoc lo reintenta hasta 5 días hábiles). El cliente recibe un correo. No se puede deshacer.</p>
+              : <p>Se devolverá el total pagado ({clp.format(appt.pricing.dueCLP ?? appt.pricing.totalCLP)}) en {providerName(pay.provider)}{mode.refund ? ` del pago ${mode.refund}` : ''}. El cliente recibe un correo. No se puede deshacer.</p>}
+            {needsRefundAccount(pay, refundCode, mode.refund) && <RefundAccountFields value={account} error={accountErr} institutions={pay.bankInstitutions ?? []} onChange={(a) => { setAccount(a); setAccountErr(null); }} />}
             <div className="ag-actions ag-actions--wrap">
               <button type="button" className="btn btn--danger" disabled={busy} aria-busy={busy} onClick={async () => {
-                // CB-11: si Mercado Pago falla, se recarga la ficha para ver el error guardado y poder reintentar.
-                await run(() => admin.refund(id, mode.refund ?? undefined));
+                const withAccount = needsRefundAccount(pay, refundCode, mode.refund);
+                if (withAccount) {
+                  const problem = refundAccountProblem(account);
+                  if (problem) { setAccountErr(problem); return; }
+                }
+                // CB-11: si el proveedor falla, se recarga la ficha para ver el error guardado y poder reintentar.
+                const ok = await run(async () => {
+                  try {
+                    return await admin.refund(id, mode.refund ?? undefined, withAccount ? account : undefined);
+                  } catch (e) {
+                    // CB-06: si Fintoc pide la cuenta de destino (Botón BancoEstado), aparece el formulario.
+                    setRefundCode(e instanceof ApiError ? e.code : null);
+                    throw e;
+                  }
+                });
+                // Con éxito, los datos bancarios del cliente no se quedan en el navegador; si falló, se conservan para reintentar.
+                if (ok) setAccount({ holderId: '', institutionId: '', accountType: '', accountNumber: '' });
                 admin.appointment(id).then(setAppt, () => {});
               }}>{busy ? 'Reembolsando…' : 'Sí, reembolsar'}</button>
               <button type="button" className="btn btn--ghost" disabled={busy} onClick={() => setMode(null)}>Volver</button>
@@ -263,5 +293,36 @@ export default function ApptSheet({ id, onClose, onChanged }: { id: string; onCl
         </details>
       </div>
     </Sheet>
+  );
+}
+
+// SPEC-70 CB-06: Fintoc pide la cuenta de destino para reembolsar un pago con Botón BancoEstado. Viaja solo en la
+// petición del reembolso; ni el panel ni el server la guardan.
+const ACCOUNT_TYPES: [RefundBankAccount['accountType'], string][] = [['checking_account', 'Cuenta corriente'], ['sight_account', 'Cuenta vista / CuentaRUT']];
+// Los bancos (institution_id de Fintoc) los manda el server (payment.bankInstitutions), la misma lista con que valida.
+export function RefundAccountFields({ value, error, institutions, onChange }: { value: RefundBankAccount; error: string | null; institutions: { id: string; name: string }[]; onChange: (a: RefundBankAccount) => void }) {
+  const set = (k: keyof RefundBankAccount) => (e: { target: { value: string } }) => onChange({ ...value, [k]: e.target.value } as RefundBankAccount);
+  return (
+    <fieldset className="adm-fieldset adm-refund-account" data-refund-account="">
+      <legend>Cuenta del cliente para el reembolso (pago con Botón BancoEstado)</legend>
+      <div className="adm-form__grid">
+        <div className="ag-field"><label htmlFor="rf-rut">RUT del cliente</label><input id="rf-rut" autoComplete="off" value={value.holderId} onChange={set('holderId')} /></div>
+        <div className="ag-field"><label htmlFor="rf-bank">Banco</label>
+          <select id="rf-bank" value={value.institutionId} onChange={set('institutionId')}>
+            <option value="">Elige…</option>
+            {institutions.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        </div>
+        <div className="ag-field"><label htmlFor="rf-type">Tipo de cuenta</label>
+          <select id="rf-type" value={value.accountType} onChange={set('accountType')}>
+            <option value="">Elige…</option>
+            {ACCOUNT_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </div>
+        <div className="ag-field"><label htmlFor="rf-number">N° de cuenta</label><input id="rf-number" inputMode="numeric" autoComplete="off" value={value.accountNumber} onChange={set('accountNumber')} /></div>
+      </div>
+      <p className="ag-field__hint">Estos datos se envían a Fintoc para este reembolso y no se guardan.</p>
+      {error && <p className="ag-field__error" role="alert">{error}</p>}
+    </fieldset>
   );
 }
