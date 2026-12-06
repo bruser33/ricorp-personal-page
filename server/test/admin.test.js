@@ -848,6 +848,27 @@ describe('RN-10 avisos al super admin', () => {
     assert.equal((await t.get('/api/admin/notifications')).json.unread, 0);
     assert.equal((await t.get('/api/admin/overview')).json.unread, 0);
   });
+
+  test('"Ver más": la bandeja pagina con ?limit y ?before y avisa el total', async () => {
+    await t.get('/api/admin/overview'); // crea la sesión/cuenta del admin
+    const adm = await User.findOne({ email: ADMIN_EMAIL });
+    const base = Date.parse('2026-11-01T12:00:00Z');
+    await PanelNotification.insertMany(Array.from({ length: 30 }, (_, i) => ({ userId: adm._id, kind: 'barber_new', title: `Aviso ${i}`, createdAt: new Date(base - i * 60000) })));
+    const first = await t.get('/api/admin/notifications?limit=12');
+    assert.equal(first.status, 200);
+    assert.equal(first.json.items.length, 12);
+    assert.equal(first.json.total, 30);
+    assert.equal(first.json.hasMore, true);
+    assert.equal(first.json.items[0].title, 'Aviso 0');
+    const last = first.json.items.at(-1).createdAt;
+    const next = await t.get(`/api/admin/notifications?limit=50&before=${encodeURIComponent(last)}`);
+    assert.equal(next.json.items.length, 18);
+    assert.equal(next.json.items[0].title, 'Aviso 12');
+    assert.equal(next.json.hasMore, false);
+    // Sin parámetros: como antes (hasta 50) y el límite máximo es 100.
+    assert.equal((await t.get('/api/admin/notifications')).json.items.length, 30);
+    assert.equal((await t.get('/api/admin/notifications?limit=9999')).json.items.length, 30);
+  });
 });
 
 describe('AC-02 matriz de autorización', () => {

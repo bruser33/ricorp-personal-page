@@ -30,9 +30,9 @@ export default function AdminShell({ section, children, nav = true, unread = 0, 
       {nav && (
         <nav className="adm-nav" aria-label="Secciones del panel">
           <ul>
-            {SECTIONS.map((s) => (
+            {SECTIONS.filter((s) => !s.hidden).map((s) => (
               <li key={s.key}>
-                <a href={s.path} aria-current={section === s.key ? 'page' : undefined}>
+                <a href={s.path} aria-current={section === s.key || (s.key === 'inicio' && section === 'avisos') ? 'page' : undefined}>
                   {s.label}
                   {s.key === 'pagos' && depositsDue > 0 && <span className="adm-nav__n" data-nav-deposits="" aria-label={`${depositsDue} señas por revisar`}>{depositsDue > 9 ? '9+' : depositsDue}</span>}
                   {s.key === 'inicio' && unread > 0 && <span className="adm-nav__n" aria-label={`${unread} avisos sin leer`}>{unread > 9 ? '9+' : unread}</span>}

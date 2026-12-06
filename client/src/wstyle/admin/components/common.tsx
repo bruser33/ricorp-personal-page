@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { ApiError } from '../../agenda/api';
 import { Spinner } from '../../agenda/components/ui';
+import { dayMonthTime } from '../../agenda/util';
+import type { AdminNotification } from '../api';
 import { initials } from '../hooks';
 
 export function LoadError({ error, onRetry }: { error: ApiError; onRetry: () => void }) {
@@ -50,4 +52,19 @@ export function Avatar({ name, url }: { name: string; url: string | null }) {
 
 export function Pill({ tone, children }: { tone: 'ok' | 'wait' | 'warn' | 'off'; children: ReactNode }) {
   return <span className={`ag-pill ag-pill--${tone}`}>{children}</span>;
+}
+
+// Lista de avisos (Inicio muestra los primeros; /wstyle/admin/avisos/ todos).
+export function NoteList({ items }: { items: AdminNotification[] }) {
+  return (
+    <ul className="adm-notes">
+      {items.map((x) => (
+        <li key={x.id} className={x.read ? '' : 'is-unread'}>
+          <p className="adm-notes__t">{x.title}</p>
+          {x.body && <p className="adm-notes__b">{x.body}</p>}
+          <p className="adm-notes__d">{dayMonthTime(x.createdAt)}</p>
+        </li>
+      ))}
+    </ul>
+  );
 }

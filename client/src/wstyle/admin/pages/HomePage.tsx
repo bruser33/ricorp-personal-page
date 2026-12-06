@@ -1,13 +1,15 @@
 import { useState } from 'react';
-import { clp, dayMonthTime, longDay } from '../../agenda/util';
+import { clp, longDay } from '../../agenda/util';
 import { admin } from '../api';
-import { Loaded } from '../components/common';
+import { Loaded, NoteList } from '../components/common';
 import { useLoad } from '../hooks';
+
+const HOME_NOTES = 12;
 
 // Inicio del panel (flujo principal, paso 2): tarjetas con lo urgente, alertas fijas (CB-03) y avisos (RN-10).
 export default function HomePage({ onUnread }: { onUnread: (n: number) => void }) {
   const ov = useLoad(() => admin.overview(), 'overview');
-  const notes = useLoad(() => admin.notifications(), 'notes');
+  const notes = useLoad(() => admin.notifications({ limit: HOME_NOTES }), 'notes');
   const [marking, setMarking] = useState(false);
 
   async function markAll() {
@@ -54,15 +56,10 @@ export default function HomePage({ onUnread }: { onUnread: (n: number) => void }
         </div>
         <Loaded state={notes} label="Cargando avisos…">
           {(n) => n.items.length === 0 ? <p className="ag-muted">Sin avisos por ahora.</p> : (
-            <ul className="adm-notes">
-              {n.items.slice(0, 12).map((x) => (
-                <li key={x.id} className={x.read ? '' : 'is-unread'}>
-                  <p className="adm-notes__t">{x.title}</p>
-                  {x.body && <p className="adm-notes__b">{x.body}</p>}
-                  <p className="adm-notes__d">{dayMonthTime(x.createdAt)}</p>
-                </li>
-              ))}
-            </ul>
+            <>
+              <NoteList items={n.items.slice(0, HOME_NOTES)} />
+              {(n.hasMore || n.total > HOME_NOTES) && <p className="adm-notes__more"><a className="btn btn--ghost" href="/wstyle/admin/avisos/">Ver más ({n.total})</a></p>}
+            </>
           )}
         </Loaded>
       </section>

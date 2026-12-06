@@ -37,7 +37,7 @@ export function createAdminRouter({ admin, logger, giftCards = null, styles = nu
   }));
 
   r.get('/overview', h(async (req, res) => res.json(await admin.overview(u(req)))));
-  r.get('/notifications', h(async (req, res) => res.json(await admin.notifications(u(req)))));
+  r.get('/notifications', h(async (req, res) => res.json(await admin.notifications(u(req), { limit: req.query.limit, before: req.query.before }))));
   r.post('/notifications/read', h(async (req, res) => res.json(await admin.markRead(u(req), req.body?.ids))));
   r.post('/me/password', h(async (req, res) => res.json(await admin.changePassword(u(req), req.body || {}))));
 

@@ -178,14 +178,23 @@ export function createAdmin({ agenda, pro, clock = Date.now, mailer, logger = co
     return out;
   }
 
-  async function notifications(user) {
+  /* Bandeja de avisos. Inicio pide los primeros; /wstyle/admin/avisos/ pagina con `before` (createdAt del último). */
+  async function notifications(user, { limit, before } = {}) {
     requireAdmin(user);
-    const [items, unread] = await Promise.all([
-      PanelNotification.find({ userId: user._id }).sort({ createdAt: -1 }).limit(50).lean(),
+    const n = Math.min(Math.max(Number.parseInt(limit, 10) || 50, 1), 100);
+    const q = { userId: user._id };
+    const cursor = before ? new Date(String(before)) : null;
+    if (cursor && !Number.isNaN(cursor.getTime())) q.createdAt = { $lt: cursor };
+    const [rows, unread, total] = await Promise.all([
+      PanelNotification.find(q).sort({ createdAt: -1, _id: -1 }).limit(n + 1).lean(),
       PanelNotification.countDocuments({ userId: user._id, readAt: null }),
+      PanelNotification.countDocuments({ userId: user._id }),
     ]);
+    const items = rows.slice(0, n);
     return {
       unread,
+      total,
+      hasMore: rows.length > n,
       items: items.map((n) => ({ id: String(n._id), kind: n.kind, title: n.title, body: n.body || '', appointmentId: n.appointmentId ? String(n.appointmentId) : null, professionalId: n.professionalId ? String(n.professionalId) : null, createdAt: n.createdAt.toISOString(), read: Boolean(n.readAt) })),
     };
   }

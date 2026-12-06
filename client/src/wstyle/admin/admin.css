@@ -60,6 +60,8 @@ a.adm-card:hover { border-color: var(--brass); }
 .adm-notes { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--brass-line); }
 .adm-notes li { padding: 12px 0 12px 14px; border-bottom: 1px solid var(--brass-line); }
 .adm-notes li.is-unread { box-shadow: inset 3px 0 0 var(--brass); }
+.adm-notes__more { margin: 18px 0 0; }
+.adm-back { margin: 0 0 8px; }
 .adm-notes p { margin: 0; }
 .adm-notes__t { font-weight: 600; }
 .adm-notes__b { color: #d8d0c4; font-size: 15px; }

@@ -1,8 +1,8 @@
 // Funciones puras del panel del super admin (probadas en util.test.ts).
 import type { AdminService, ExportContent, MembershipStatus, WeekDay } from './api';
 
-export type AdminSection = 'inicio' | 'barberos' | 'citas' | 'pagos' | 'rendicion' | 'mensajes' | 'gift-cards' | 'carta' | 'estilos' | 'resenas' | 'horario' | 'estadisticas' | 'puntos' | 'difusion' | 'configuracion' | 'auditoria';
-export const SECTIONS: { key: AdminSection; label: string; path: string }[] = [
+export type AdminSection = 'inicio' | 'barberos' | 'citas' | 'pagos' | 'rendicion' | 'mensajes' | 'gift-cards' | 'carta' | 'estilos' | 'resenas' | 'horario' | 'estadisticas' | 'puntos' | 'difusion' | 'configuracion' | 'auditoria' | 'avisos';
+export const SECTIONS: { key: AdminSection; label: string; path: string; hidden?: boolean }[] = [
   { key: 'inicio', label: 'Inicio', path: '/wstyle/admin/' },
   { key: 'barberos', label: 'Barberos', path: '/wstyle/admin/barberos/' },
   { key: 'citas', label: 'Citas', path: '/wstyle/admin/citas/' },
@@ -26,6 +26,8 @@ export const SECTIONS: { key: AdminSection; label: string; path: string }[] = [
   { key: 'difusion', label: 'Difusión', path: '/wstyle/admin/difusion/' },
   { key: 'configuracion', label: 'Configuración', path: '/wstyle/admin/configuracion/' },
   { key: 'auditoria', label: 'Auditoría', path: '/wstyle/admin/auditoria/' },
+  // Todos los avisos ("Ver más" desde Inicio). No va en el menú: se llega desde Inicio.
+  { key: 'avisos', label: 'Avisos', path: '/wstyle/admin/avisos/', hidden: true },
 ];
 
 /* /wstyle/admin/carta/ → 'carta'. Cualquier otra cosa bajo /wstyle/admin/ → 'inicio'. */
