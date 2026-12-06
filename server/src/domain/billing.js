@@ -49,7 +49,7 @@ const sum = (list, f) => list.reduce((acc, x) => acc + (f(x) || 0), 0);
 export function createBilling({ agenda, env = {}, clock = Date.now, logger = console, taxProvider }) {
   const provider = taxProvider || TAX_DOCUMENT_PROVIDERS.voucher;
   const emitter = () => emitterInfo(env, provider);
-  const providerOf = (model) => TAX_DOCUMENT_PROVIDERS[model] || provider;
+  const providerOf = (model) => (!model || model === provider.id ? provider : TAX_DOCUMENT_PROVIDERS[model] || provider);
 
   /* ─── Filas de pago de una cita. `_doc`/`_refundAt`/`_fee` son internos (rendición). */
   function rowsOf(a, tz, role) {
@@ -68,7 +68,7 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
       const counted = COUNTED.has(r.status);
       const model = src.taxModel || null;
       const backing = counted ? doc?.kind || 'sin_respaldo' : null;
-      const accepts = providerOf(model).acceptsManual({ channel, amountCLP: r.amountCLP });
+      const accepts = providerOf(model).acceptsManual({ channel, amountCLP: r.amountCLP, at: r.date });
       const tb = taxBreakdown(r.amountCLP);
       return {
         ...base,
@@ -331,7 +331,7 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
     for (const r of docRows) if (!COUNTED.has(r.status)) diff(r, 'respaldo_sin_pago_aprobado');
     for (const r of sales) {
       if (r._channel === 'local' && r._doc?.kind === 'voucher_mp') diff(r, 'voucher_en_pago_local');
-      if (r._channel === 'online' && r._doc?.kind === 'boleta_sii' && (r.taxModel || 'voucher') === 'voucher') diff(r, 'boleta_sobre_voucher');
+      if (r._channel === 'online' && r._doc?.kind === 'boleta_sii' && (r.taxModel || 'voucher') === 'voucher' && !providerOf(r.taxModel).acceptsManual({ channel: 'online', at: r.date })) diff(r, 'boleta_sobre_voucher');
     }
     for (const r of refunds) if (r._doc?.kind === 'boleta_sii') diff(r, 'reembolso_con_boleta');
     const backedCLP = byBacking.voucher_mp.netCLP + byBacking.boleta_sii.netCLP + byBacking.sin_respaldo.netCLP;
@@ -439,7 +439,7 @@ export function createBilling({ agenda, env = {}, clock = Date.now, logger = con
       const approved = channel === 'online' ? p.status === 'pagado' : p.status === 'cobrado';
       if (!approved) throw new HttpError(409, 'not_approved', channel === 'online' ? 'Este pago en línea no está aprobado (o ya se reembolsó): no lleva boleta.' : 'Marca la cita como cobrada antes de registrar su boleta.');
       /* Regla 3 (AC-04): una venta, un respaldo. */
-      if (p.taxDoc?.kind === 'voucher_mp' || !providerOf(p.taxModel).acceptsManual({ channel, amountCLP: a.pricing?.totalCLP })) {
+      if (p.taxDoc?.kind === 'voucher_mp' || !providerOf(p.taxModel).acceptsManual({ channel, amountCLP: a.pricing?.totalCLP, at: p.paidAt })) {
         throw new HttpError(409, 'already_backed', 'Este pago ya está respaldado por el voucher de Mercado Pago. Emitir además una boleta sería doble emisión.');
       }
       return p;

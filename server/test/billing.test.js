@@ -378,7 +378,7 @@ describe('SPEC-37 · pagos y rendición en el panel', () => {
 
   test('AC-07/AC-09 sin RUT el emisor queda "pendiente"; con RUT el panel solo sabe que está configurado (el RUT no sale del server)', async () => {
     let s = (await t.get('/api/admin/rendicion?month=2026-11', t.admin.cookie)).json;
-    assert.deepEqual(s.emitter, { configured: false, label: 'Emisor pendiente', name: null, provider: 'voucher', providerLabel: s.emitter.providerLabel, declaredModel: s.emitter.declaredModel });
+    assert.deepEqual(s.emitter, { configured: false, label: 'Emisor pendiente', name: null, provider: 'voucher', providerLabel: s.emitter.providerLabel, declaredModel: s.emitter.declaredModel, voucherFrom: null });
     assert.equal((await t.get('/api/admin/payments', t.admin.cookie)).json.emitter.configured, false);
 
     await t.boot({ SII_EMITTER_RUT: FAKE_RUT, SII_EMITTER_NAME: 'Dueño de Prueba' });
@@ -417,6 +417,36 @@ describe('SPEC-37 · pagos y rendición en el panel', () => {
     assert.deepEqual([row.backing, row.boletaNumber], ['boleta_sii', '5001']);
     const em = (await t.get('/api/admin/payments', t.admin.cookie)).json.emitter;
     assert.equal(em.provider, 'manual');
+  });
+
+  test('SII_VOUCHER_MODEL_FROM: antes de la fecha del modelo un pago MP no lleva voucher y admite su boleta; desde la fecha, voucher', async () => {
+    /* El reloj de las pruebas está en noviembre de 2026: con el modelo desde 2027-01-01, el voucher aún no rige. */
+    await t.boot({ SII_VOUCHER_MODEL_FROM: '2027-01-01' });
+    const c = await makeClient({ name: 'Dani', email: 'dani@clientes.test' });
+    const book = await t.post('/api/wstyle/appointments', { serviceId: 'corte', professionalId: String(t.pro(0)._id), startsAt: at('12:00', '2026-11-02').toISOString(), mode: 'shop', acceptPolicies: true, paymentMethod: 'online' }, c.cookie);
+    const id = book.json.id;
+    t.mp.pay(id, { id: '8301', amount: 12000, fee: 419 });
+    assert.equal((await t.hook('8301')).status, 200);
+    let row = (await t.get('/api/admin/payments?from=2026-11-01&to=2026-11-30', t.admin.cookie)).json.items[0];
+    assert.deepEqual([row.status, row.backing, row.canRegisterBoleta, row.taxModel], ['aprobado', 'sin_respaldo', true, 'voucher']);
+    const r = await t.post(`/api/admin/payments/${id}/boleta`, { number: '6001' }, t.admin.cookie);
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    row = (await t.get('/api/admin/payments?from=2026-11-01&to=2026-11-30', t.admin.cookie)).json.items[0];
+    assert.deepEqual([row.backing, row.boletaNumber], ['boleta_sii', '6001']);
+    const s = (await t.get('/api/admin/rendicion?month=2026-11', t.admin.cookie)).json;
+    assert.ok(!s.cuadre.differences.some((d) => d.reason === 'boleta_sobre_voucher'), JSON.stringify(s.cuadre.differences));
+    assert.equal(s.cuadre.ok, true);
+    const em = (await t.get('/api/admin/payments', t.admin.cookie)).json.emitter;
+    assert.equal(em.voucherFrom, '2027-01-01');
+
+    /* Con el modelo ya vigente: voucher automático y sin boleta propia. */
+    await t.boot({ SII_VOUCHER_MODEL_FROM: '2026-10-01' });
+    const c2 = await makeClient({ name: 'Eli', email: 'eli@clientes.test' });
+    const id2 = (await t.post('/api/wstyle/appointments', { serviceId: 'corte', professionalId: String(t.pro(0)._id), startsAt: at('12:00', '2026-11-02').toISOString(), mode: 'shop', acceptPolicies: true, paymentMethod: 'online' }, c2.cookie)).json.id;
+    t.mp.pay(id2, { id: '8302', amount: 12000, fee: 419 });
+    await t.hook('8302');
+    row = (await t.get('/api/admin/payments?from=2026-11-01&to=2026-11-30', t.admin.cookie)).json.items[0];
+    assert.deepEqual([row.backing, row.canRegisterBoleta], ['voucher_mp', false]);
   });
 
   test('Casos borde: contracargo y reembolso desde MP se descuentan; pendiente no suma', async () => {

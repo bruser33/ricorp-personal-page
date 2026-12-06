@@ -6,7 +6,7 @@ export type Backing = 'voucher_mp' | 'boleta_sii' | 'sin_respaldo';
 export type PayStatus = 'aprobado' | 'pendiente' | 'rechazado' | 'reembolso_pendiente' | 'reembolsado' | 'contracargo' | 'por_cobrar';
 export type LocalMethod = 'efectivo' | 'transferencia' | 'tarjeta';
 
-export interface Emitter { configured: boolean; label: string; name: string | null; provider: string; providerLabel: string; declaredModel: string }
+export interface Emitter { configured: boolean; label: string; name: string | null; provider: string; providerLabel: string; declaredModel: string; voucherFrom?: string | null }
 
 export interface PaymentRow {
   id: string;
