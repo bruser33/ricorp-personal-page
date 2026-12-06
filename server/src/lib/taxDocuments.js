@@ -48,7 +48,7 @@ export function createTaxDocumentProvider(env = {}, logger = console) {
   return TAX_DOCUMENT_PROVIDERS[DEFAULT_TAX_PROVIDER];
 }
 
-/* Emisor (persona natural, fase 1). El RUT nunca sale del server: el panel solo sabe si está. */
+/* Emisor: la empresa (EIRL) que emite las boletas. El RUT nunca sale del server: el panel solo sabe si está. */
 export function emitterInfo(env = {}, provider = TAX_DOCUMENT_PROVIDERS[DEFAULT_TAX_PROVIDER]) {
   const configured = Boolean(String(env.SII_EMITTER_RUT || '').trim());
   return {

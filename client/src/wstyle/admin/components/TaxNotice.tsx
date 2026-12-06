@@ -12,7 +12,7 @@ export default function TaxNotice({ warning, emitter }: { warning?: string; emit
           <Pill tone={emitter.configured ? 'ok' : 'wait'}>{emitter.label}</Pill>{' '}
           {emitter.configured
             ? <>{emitter.name ? `${emitter.name} · ` : ''}Modelo declarado: “{emitter.declaredModel}”.</>
-            : <>Falta el RUT del emisor (persona natural): neto e IVA se muestran como <strong>estimados</strong>. Se configura en el server (<code>SII_EMITTER_RUT</code>), nunca en el panel. Modelo: “{emitter.declaredModel}”.</>}
+            : <>Falta el RUT de la empresa emisora: neto e IVA se muestran como <strong>estimados</strong>. Se configura en el server (<code>SII_EMITTER_RUT</code>), nunca en el panel. Modelo: “{emitter.declaredModel}”.</>}
         </p>
       )}
     </aside>
