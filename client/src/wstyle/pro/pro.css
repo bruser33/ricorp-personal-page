@@ -173,9 +173,11 @@
   font: 400 15px/1 var(--font-body); }
 .pro-avail__add { align-self: flex-start; font-size: 14px; }
 .pro-home__grid { display: grid; gap: 4px; }
-.pro-off { margin-top: 16px; }
-.pro-off__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
-.pro-off .ag-notice ul { margin-top: 10px; }
+/* Formulario de Perfil → Ausencias. Ojo: NO usar .pro-off aquí; esa clase es el bloque rayado y absoluto de la
+   grilla de la agenda (más abajo) y sacaba el formulario de su tarjeta, encima de "¿Haces domicilio?". */
+.pro-offform { margin-top: 16px; }
+.pro-offform__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
+.pro-offform .ag-notice ul { margin-top: 10px; }
 
 @media (min-width: 700px) {
   .pro-photos__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }

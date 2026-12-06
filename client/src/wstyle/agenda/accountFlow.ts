@@ -8,8 +8,8 @@ export type AuthView =
   | { k: 'register' }
   | { k: 'login'; notice?: string }
   | { k: 'social' }                         // SPEC-72: la cuenta existe y no tiene contraseña (entra con Google/Facebook)
-  | { k: 'forgot'; create?: boolean }       // create: "Crear una contraseña" para una cuenta sin contraseña
-  | { k: 'forgot_sent' }
+  | { k: 'forgot'; create?: boolean; fromEmail?: boolean } // create: "Crear una contraseña" para una cuenta sin contraseña; fromEmail: vino desde la 1.ª pantalla
+  | { k: 'forgot_sent'; fromEmail?: boolean }
   | { k: 'fb_link'; token: string; email: string }
   | { k: 'gg_link'; token: string; email: string }
   | { k: 'fb_email'; token: string }
