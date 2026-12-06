@@ -1,5 +1,6 @@
 // Funciones puras del panel del barbero (probadas en util.test.ts). Fechas siempre en la zona del local.
 import { addDays, localDate, localTime } from '../agenda/util';
+import type { HomeService } from './api';
 
 export const WEEKDAYS = [
   { n: 1, short: 'Lun', long: 'lunes' },
@@ -107,6 +108,10 @@ export const HOME_ERRORS: Record<string, string> = {
   radiusKm: 'El radio va de 1 a 30 km.',
   travelBufferMin: 'El margen va de 0 a 90 minutos.',
 };
+
+// Domicilio apagado → solo { enabled: false }: el server valida todo valor que se manda, y un barbero nuevo trae
+// radiusKm 0 (fuera de 1–30), lo que hacía fallar "Enviar a revisión" con un error en un campo oculto.
+export const homeServiceBody = (h: HomeService): Partial<HomeService> => (h.enabled ? h : { enabled: false });
 
 // SPEC-55: huecos libres consecutivos agrupados en un solo bloque ("Libre 15:00–17:00"). Cada grupo conserva sus
 // celdas de 30 min para que tocar dentro elija la media hora tocada.
