@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ApiError } from '../../agenda/api';
 import { Notice, StatusPill } from '../../agenda/components/ui';
 import { clp, dayMonthTime, prettyPhone } from '../../agenda/util';
@@ -8,6 +8,7 @@ import { admin, type AdminAppointment, type BarberDetail, type Decision, type Me
 import ApptSheet from '../components/ApptSheet';
 import { Avatar, Loaded, Pill, ReasonForm } from '../components/common';
 import { useLoad } from '../hooks';
+import { matchesBarber } from './barberFilter';
 import { MEMBERSHIP_LABEL, MEMBERSHIP_TONE, WEEKDAY_NAMES } from '../util';
 
 const TABS: { key: MembershipStatus | ''; label: string }[] = [
@@ -19,18 +20,24 @@ const TABS: { key: MembershipStatus | ''; label: string }[] = [
 ];
 
 // Barberos (RN-02): lista por estado con búsqueda y la ficha con aprobar / rechazar / suspender / reactivar / reabrir.
+// La lista completa (todos los estados) se pide UNA vez; pestañas, conteos y búsqueda se resuelven en el navegador para
+// que cambiar de pestaña sea instantáneo (la API en Render free tarda). Tras una decisión se recarga en segundo plano
+// sin vaciar la lista.
 export default function BarbersPage() {
   const params = new URLSearchParams(location.search);
   const [tab, setTab] = useState<MembershipStatus | ''>((params.get('estado') as MembershipStatus) || (params.get('ficha') ? '' : 'pending'));
   const [q, setQ] = useState('');
-  const [query, setQuery] = useState('');
   const [open, setOpen] = useState<string | null>(params.get('ficha'));
-  const list = useLoad(() => admin.barbers(tab, query), `${tab}|${query}`);
+  const list = useLoad(() => admin.barbers('', ''), 'all');
+  const all = list.data?.items;
 
-  useEffect(() => {
-    const t = setTimeout(() => setQuery(q.trim()), 300);
-    return () => clearTimeout(t);
-  }, [q]);
+  const counts = useMemo(() => {
+    const c: Record<MembershipStatus, number> = { pending: 0, approved: 0, suspended: 0, rejected: 0 };
+    for (const b of all ?? []) c[b.status] = (c[b.status] ?? 0) + 1;
+    return c;
+  }, [all]);
+  const visible = useMemo(() => (all ?? []).filter((b) => (!tab || b.status === tab) && matchesBarber(b, q)), [all, tab, q]);
+  const refreshing = list.loading && !!list.data;
 
   return (
     <>
@@ -39,7 +46,7 @@ export default function BarbersPage() {
         <div className="adm-tabs" role="tablist" aria-label="Estado">
           {TABS.map((t) => (
             <button key={t.key || 'all'} type="button" role="tab" aria-selected={tab === t.key} className={`ag-chip${tab === t.key ? ' is-selected' : ''}`} onClick={() => setTab(t.key)}>
-              {t.label}{t.key && list.data ? ` (${list.data.counts[t.key] ?? 0})` : ''}
+              {t.label}{t.key && list.data ? ` (${counts[t.key]})` : ''}
             </button>
           ))}
         </div>
@@ -48,12 +55,13 @@ export default function BarbersPage() {
           <input id="adm-bq" type="search" placeholder="Buscar por nombre, correo o celular" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
       </div>
+      {refreshing && <p className="ag-muted" role="status" aria-live="polite">Actualizando…</p>}
       <Loaded state={list} label="Cargando barberos…">
-        {(d) => d.items.length === 0 ? (
-          <div className="pro-empty"><p>{tab === 'pending' ? 'No hay barberos esperando aprobación.' : 'No hay barberos en esta lista.'}</p></div>
+        {() => visible.length === 0 ? (
+          <div className="pro-empty"><p>{q.trim() ? 'Ningún barbero coincide con la búsqueda.' : tab === 'pending' ? 'No hay barberos esperando aprobación.' : 'No hay barberos en esta lista.'}</p></div>
         ) : (
           <ul className="adm-rows" data-list="barbers">
-            {d.items.map((b) => (
+            {visible.map((b) => (
               <li key={b.id}>
                 <button type="button" className="adm-row adm-row--barber" onClick={() => setOpen(b.id)} data-barber={b.name}>
                   <Avatar name={b.name} url={assetUrl(b.photo)} />

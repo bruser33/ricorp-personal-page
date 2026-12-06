@@ -50,6 +50,7 @@ export interface AdminReview {
 }
 export interface AdminReviewList { page: number; pages: number; total: number; counts: { visible: number; hidden: number }; items: AdminReview[] }
 
+export interface NotificationsPage { unread: number; total: number; hasMore: boolean; items: AdminNotification[] }
 export interface AdminNotification { id: string; kind: string; title: string; body: string; appointmentId: string | null; professionalId: string | null; createdAt: string; read: boolean }
 
 export interface BarberRow { id: string; name: string; email: string | null; phone: string | null; photo: string | null; status: MembershipStatus; reason: string | null; submittedAt: string | null; createdAt: string | null }
@@ -180,7 +181,12 @@ const id = encodeURIComponent;
 export const admin = {
   status: () => api<{ configured: boolean }>('/api/admin/status'),
   overview: () => api<Overview>('/api/admin/overview'),
-  notifications: () => api<{ unread: number; items: AdminNotification[] }>('/api/admin/notifications'),
+  notifications: ({ limit, before }: { limit?: number; before?: string } = {}) => {
+    const q = new URLSearchParams();
+    if (limit) q.set('limit', String(limit));
+    if (before) q.set('before', before);
+    return api<NotificationsPage>(`/api/admin/notifications${q.size ? `?${q}` : ''}`);
+  },
   markRead: () => send<{ ok: boolean }>('/api/admin/notifications/read', 'POST'),
   changePassword: (current: string, password: string) => send<{ ok: boolean }>('/api/admin/me/password', 'POST', { current, password }),
 
