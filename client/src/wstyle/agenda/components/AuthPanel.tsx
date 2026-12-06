@@ -125,7 +125,7 @@ export default function AuthPanel({ facebook, google = false, returnTo, fbReturn
   function submitForgot(e: FormEvent) {
     e.preventDefault();
     if (!isEmail(email)) return setErrors({ email: fieldMessage('invalid_email') });
-    run(async () => { await auth.forgot(email.trim(), onWaking); go({ k: 'forgot_sent' }); });
+    run(async () => { await auth.forgot(email.trim(), onWaking); go({ k: 'forgot_sent', fromEmail: view.k === 'forgot' && view.fromEmail }); });
   }
 
   function submitFbLink(e: FormEvent) {
@@ -193,6 +193,7 @@ export default function AuthPanel({ facebook, google = false, returnTo, fbReturn
           <h3 className="ag-h3">{title}</h3>
           <Field label="Email" type="email" autoComplete="email" inputMode="email" value={email} onChange={edit('email', setEmail)} error={errors.email} />
           <button className="btn btn--primary ag-wide" disabled={busy}>{label('Continuar con email')}</button>
+          <p><button type="button" className="ag-link" onClick={() => go({ k: 'forgot', fromEmail: true })}>¿Olvidaste tu contraseña?</button></p>
           {socialButtons}
           <p className="ag-fine">Al continuar aceptas los <a href={TERMS_URL}>Términos</a> y la <a href={PRIVACY_URL}>Política de privacidad</a>.</p>
         </form>
@@ -247,7 +248,7 @@ export default function AuthPanel({ facebook, google = false, returnTo, fbReturn
           <p className="ag-muted">{view.create ? 'Te enviaremos un link para crear tu contraseña.' : 'Te enviaremos un link para crear una contraseña nueva.'}</p>
           <Field label="Email" type="email" autoComplete="email" value={email} onChange={edit('email', setEmail)} error={errors.email} />
           <button className="btn btn--primary ag-wide" disabled={busy}>{label('Enviar link')}</button>
-          <p><button type="button" className="ag-link" onClick={() => go(view.create ? { k: 'email' } : { k: 'login' })}>Volver</button></p>
+          <p><button type="button" className="ag-link" onClick={() => go(view.create || view.fromEmail ? { k: 'email' } : { k: 'login' })}>Volver</button></p>
         </form>
       )}
       {view.k === 'forgot_sent' && (
@@ -256,7 +257,7 @@ export default function AuthPanel({ facebook, google = false, returnTo, fbReturn
             Si existe una cuenta con ese correo, te enviamos un link.{' '}
             Si no llega en unos minutos, revisa spam o escríbenos por {whatsapp ? <a href={whatsapp} target="_blank" rel="noopener">WhatsApp</a> : 'WhatsApp'}.
           </Notice>
-          <p><button type="button" className="ag-link" onClick={() => go({ k: 'login' })}>Volver a entrar</button></p>
+          <p><button type="button" className="ag-link" onClick={() => go(view.fromEmail ? { k: 'email' } : { k: 'login' })}>Volver a entrar</button></p>
         </div>
       )}
 

@@ -172,8 +172,8 @@ export default function ProfilePage({ ctx }: { ctx: ProCtx }) {
               ))}
             </ul>
           ) : <p className="ag-muted">No tienes ausencias programadas.</p>}
-          <form className="pro-off" onSubmit={addOff} noValidate>
-            <div className="pro-off__grid">
+          <form className="pro-offform" onSubmit={addOff} noValidate>
+            <div className="pro-offform__grid">
               <div className="ag-field"><label htmlFor="off-from">Desde</label><input id="off-from" type="date" min={today} value={off.fromDate} onChange={(e) => setOff({ ...off, fromDate: e.target.value })} /></div>
               <div className="ag-field"><label htmlFor="off-from-t">Hora (opcional)</label><input id="off-from-t" type="time" step={900} value={off.fromTime} onChange={(e) => setOff({ ...off, fromTime: e.target.value })} /></div>
               <div className="ag-field"><label htmlFor="off-to">Hasta</label><input id="off-to" type="date" min={off.fromDate || today} value={off.toDate} onChange={(e) => setOff({ ...off, toDate: e.target.value })} /></div>

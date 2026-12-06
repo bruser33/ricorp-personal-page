@@ -49,15 +49,45 @@ describe('AC-01 seed del super admin', () => {
     ctx = null;
   });
 
-  test('CB-02 con uno existente → no crea otro ni cambia su contraseña aunque cambien las variables', async () => {
+  test('CB-02 con uno existente → no cambia su contraseña aunque cambien las variables', async () => {
     await ensureSuperAdmin({ env: { SUPERADMIN_EMAIL: ADMIN_EMAIL, SUPERADMIN_PASSWORD: 'tijeras2026' }, logger: captureLogger() });
     const hash = (await User.findOne({ email: ADMIN_EMAIL })).identities[0].passwordHash;
-    const out = await ensureSuperAdmin({ env: { SUPERADMIN_EMAIL: 'otro@wstyle.test', SUPERADMIN_PASSWORD: 'navajas2027' }, logger: captureLogger() });
-    assert.equal(out.created, false);
-    assert.equal(out.reason, 'exists');
+    await ensureSuperAdmin({ env: { SUPERADMIN_EMAIL: ADMIN_EMAIL, SUPERADMIN_PASSWORD: 'navajas2027' }, logger: captureLogger() });
     assert.equal(await User.countDocuments({ roles: 'superadmin' }), 1);
-    assert.equal(await User.countDocuments({ email: 'otro@wstyle.test' }), 0);
     assert.equal((await User.findOne({ email: ADMIN_EMAIL })).identities[0].passwordHash, hash);
+  });
+
+  test('varios correos en SUPERADMIN_EMAIL → todos quedan super admin; los nuevos sin contraseña (la crean con "¿Olvidaste tu contraseña?")', async () => {
+    await ensureSuperAdmin({ env: { SUPERADMIN_EMAIL: ADMIN_EMAIL, SUPERADMIN_PASSWORD: 'tijeras2026' }, logger: captureLogger() });
+    const hash = (await User.findOne({ email: ADMIN_EMAIL })).identities[0].passwordHash;
+    const out = await ensureSuperAdmin({ env: { SUPERADMIN_EMAIL: `${ADMIN_EMAIL}, Socio@WStyle.test`, SUPERADMIN_PASSWORD: 'navajas2027' }, logger: captureLogger() });
+    assert.deepEqual(out.promoted, ['socio@wstyle.test']);
+    const socio = await User.findOne({ email: 'socio@wstyle.test' });
+    assert.deepEqual([...socio.roles], ['superadmin']);
+    assert.equal(socio.emailVerified, true);
+    assert.ok(!socio.identities.some((i) => i.passwordHash), 'la cuenta nueva no hereda SUPERADMIN_PASSWORD');
+    assert.equal((await User.findOne({ email: ADMIN_EMAIL })).identities[0].passwordHash, hash);
+    // Correrlo otra vez no duplica nada.
+    const again = await ensureSuperAdmin({ env: { SUPERADMIN_EMAIL: `${ADMIN_EMAIL},socio@wstyle.test` }, logger: captureLogger() });
+    assert.deepEqual(again.promoted, []);
+    assert.equal(await User.countDocuments({ roles: 'superadmin' }), 2);
+    // Recupera la contraseña y entra al panel.
+    await seed();
+    ctx = await start({ now: SUNDAY_9AM });
+    const reset = await api(ctx.base, 'POST', '/api/auth/forgot', { body: { email: 'socio@wstyle.test' } });
+    assert.equal(reset.status, 200);
+    await stop(ctx.server);
+    ctx = null;
+  });
+
+  test('cuenta existente (cliente o barbero) en la lista → suma el rol sin tocar su contraseña', async () => {
+    await ensureSuperAdmin({ env: { SUPERADMIN_EMAIL: ADMIN_EMAIL, SUPERADMIN_PASSWORD: 'tijeras2026' }, logger: captureLogger() });
+    await User.create({ email: 'socio@wstyle.test', name: 'Socio', roles: ['client', 'barber'], identities: [{ provider: 'email', providerUserId: 'socio@wstyle.test', passwordHash: 'hash-propio' }] });
+    const out = await ensureSuperAdmin({ env: { SUPERADMIN_EMAIL: `${ADMIN_EMAIL},socio@wstyle.test` }, logger: captureLogger() });
+    assert.deepEqual(out.promoted, ['socio@wstyle.test']);
+    const socio = await User.findOne({ email: 'socio@wstyle.test' });
+    assert.deepEqual([...socio.roles].sort(), ['barber', 'client', 'superadmin']);
+    assert.equal(socio.identities[0].passwordHash, 'hash-propio');
   });
 
   test('CB-01 sin variables → no crea nada, loguea aviso y el panel dice "no configurado"', async () => {
