@@ -191,6 +191,29 @@ describe('SPEC-52 reseñas', () => {
     assert.equal(new Set([...p1.items, ...p2.items].map((x) => x.id)).size, 8);
   });
 
+  test('lista del super admin: `limit` opcional trae todas de una vez (tope 500); sin él siguen siendo 20 por página', async () => {
+    for (let i = 0; i < 22; i++) {
+      const c = await t.client(`Cliente ${i}`);
+      await t.review(c.cookie, await t.appt(c), { rating: 5 - (i % 5) });
+    }
+    const def = (await t.req('GET', '/api/admin/reviews', undefined, t.admin.cookie)).json;
+    assert.equal(def.items.length, 20);
+    assert.equal(def.pages, 2);
+    assert.equal(def.total, 22);
+    const all = (await t.req('GET', '/api/admin/reviews?limit=500', undefined, t.admin.cookie)).json;
+    assert.equal(all.items.length, 22);
+    assert.equal(all.pages, 1);
+    assert.deepEqual(all.counts, { visible: 22, hidden: 0 });
+    assert.equal(new Set(all.items.map((x) => x.id)).size, 22);
+    const capped = (await t.req('GET', '/api/admin/reviews?limit=99999', undefined, t.admin.cookie)).json;
+    assert.equal(capped.items.length, 22);
+    const junk = (await t.req('GET', '/api/admin/reviews?limit=abc', undefined, t.admin.cookie)).json;
+    assert.equal(junk.items.length, 20);
+    const small = (await t.req('GET', '/api/admin/reviews?limit=5&page=5', undefined, t.admin.cookie)).json;
+    assert.equal(small.items.length, 2);
+    assert.equal(small.pages, 5);
+  });
+
   test('AC-05 ocultar y mostrar: solo super admin, auditado; cuenta eliminada oculta sus reseñas', async () => {
     const c = await t.client('Pedro Rico');
     const id = (await t.review(c.cookie, await t.appt(c))).json.review.id;
