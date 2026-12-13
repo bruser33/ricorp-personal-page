@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ApiError } from '../../agenda/api';
 import { Notice, Spinner } from '../../agenda/components/ui';
 import { addDays, localDate, longDay } from '../../agenda/util';
 import { pro, proWaitlist, type ProAppointment, type TimeOff } from '../api';
@@ -19,14 +20,14 @@ import { shortDay, visibleDays, type AgendaView } from '../util';
 // /wstyle/pro/agenda/ — vista día / semana (en móvil, 3 días que se deslizan): bloques por cliente en su hora, línea
 // de "ahora", tocar una cita → detalle con Mover / Cancelar; tocar un hueco → Invitar cita con esa hora (RN-13).
 export default function AgendaPage({ ctx }: { ctx: ProCtx }) {
-  const { me, setMe } = ctx;
+  const { me } = ctx;
   const mobile = useMobile();
   const [clientToday] = useState(() => localDate(Date.now()));
   const [anchor, setAnchor] = useState(clientToday);
   const [pick, setPick] = useState<AgendaView | null>(null);
   const view: AgendaView = pick === 'day' ? 'day' : mobile ? '3days' : 'week';
   const dates = visibleDays(anchor, view);
-  const { data, error, reload, replace } = useAgendaRange(dates[0], dates.at(-1)!);
+  const { data, error, reload, replace, unread, onUnreadChange } = useAgendaRange(dates[0], dates.at(-1)!, me);
   const [sheet, setSheet] = useState<{ appt: ProAppointment; mode: SheetMode } | null>(null);
   const [invite, setInvite] = useState<{ date: string; startsAt: string | null; gap?: number; tab: SheetTab } | null>(null);
   const [off, setOff] = useState<TimeOff | null>(null);
@@ -54,20 +55,33 @@ export default function AgendaPage({ ctx }: { ctx: ProCtx }) {
     });
   }
 
-  // ?cita=<id> (desde una notificación): abre su detalle una vez cargada la agenda.
+  // Un aviso puede llegar antes que la grilla o corresponder a otra semana.
+  // El detalle se consulta con los permisos del barbero y la fecha se calcula en Santiago.
   useEffect(() => {
-    if (!openId || !data) return;
-    const a = data.days.flatMap((d) => d.appointments).find((x) => x.id === openId);
-    Promise.resolve().then(() => { if (a) setSheet({ appt: a, mode: 'detail' }); setOpenId(null); });
-  }, [openId, data]);
+    if (!openId) return;
+    let alive = true;
+    pro.get(openId).then((appt) => {
+      if (!alive) return;
+      if (appt.professional.id !== me?.professional.id) {
+        setFlash('No encontramos esta cita en tu agenda.');
+        return;
+      }
+      setFlash(null);
+      setAnchor(localDate(appt.startsAt));
+      setSheet({ appt, mode: 'detail' });
+      reload();
+    }).catch((e) => {
+      if (alive) setFlash(e instanceof ApiError && e.status ? e.message : 'No pudimos abrir la cita. Vuelve a intentarlo.');
+    }).finally(() => { if (alive) setOpenId(null); });
+    return () => { alive = false; };
+  }, [openId, me?.professional.id, reload]);
 
   const step = view === 'week' ? 7 : 1;
   const move = (n: number) => setAnchor((d) => addDays(d, n * step));
   const label = view === 'day' ? longDay(dates[0]) : `${shortDay(dates[0])} – ${shortDay(dates.at(-1)!)}`;
 
   return (
-    <ProShell tab="agenda" operative unread={me?.unread ?? 0} onUnreadChange={(n) => me && setMe({ ...me, unread: n })}
-      onOpenAppointment={(id) => { const a = data?.days.flatMap((d) => d.appointments).find((x) => x.id === id); if (a) setSheet({ appt: a, mode: 'detail' }); }}>
+    <ProShell tab="agenda" operative unread={unread} onUnreadChange={onUnreadChange} onOpenAppointment={setOpenId}>
       <div className="pro-agenda-head">
         <h1 className="ag-h1">Agenda</h1>
         <div className="pro-views" role="group" aria-label="Vista">
@@ -85,6 +99,7 @@ export default function AgendaPage({ ctx }: { ctx: ProCtx }) {
       </div>
       {error && <Notice tone="error">{error} <button type="button" className="ag-link" onClick={reload}>Reintentar</button></Notice>}
       {!data && !error && <Spinner label="Cargando tu agenda…" />}
+      {openId && <Spinner label="Abriendo la cita…" />}
       {flash && <Notice tone="error">{flash}</Notice>}
       {data && (
         <AgendaGrid cols={cols} now={now} wide={view === 'day'} pendingId={pending?.id ?? null} onSwipe={move}

@@ -44,6 +44,7 @@ export interface ProAppointment extends Omit<Appointment, 'actions' | 'customer'
 export interface AgendaDay { date: string; shop: { opens: string; closes: string } | null; windows: { startsAt: string; endsAt: string }[]; appointments: ProAppointment[] }
 export interface AgendaRange {
   timezone: string; now: string; today: string;
+  unread?: number;
   professional: { id: string; name: string; homeService: HomeService };
   services: ProService[];
   timeOffs: TimeOff[];
