@@ -369,3 +369,20 @@ button.adm-row:hover { border-color: var(--brass-soft); }
   .kit-print { display: block; }
   .kit-print img { display: block; object-fit: contain; break-inside: avoid; }
 }
+
+/* Horario de los barberos (página Horario): una tarjeta por barbero, solo lectura. */
+.adm-bsched { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+@media (min-width: 760px) { .adm-bsched { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); } }
+.adm-bsched__card { padding: 14px 16px; border: 1px solid var(--brass-line); border-radius: 4px; }
+.adm-bsched__head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; margin-bottom: 10px; }
+.adm-bsched__name { overflow-wrap: anywhere; }
+.adm-bsched__edit { min-height: 40px; padding: 0 14px; }
+.adm-bsched__week { margin: 0; font-variant-numeric: tabular-nums; }
+.adm-bsched__day { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--brass-line); }
+.adm-bsched__day dt { font-weight: 600; }
+.adm-bsched__day dd { margin: 0; }
+.adm-bsched__day.is-off dd { color: #8e877d; }
+.adm-bsched__warn { display: block; margin: 2px 0 0; color: #e0a96b; font-size: 13px; }
+.adm-bsched__sub { margin: 12px 0 4px; font: 600 11px/1.2 var(--font-body); letter-spacing: var(--tracking-caps-tight); text-transform: uppercase; color: #8e877d; }
+.adm-bsched__none { margin: 0; }
+.adm-bsched__offs { margin: 0; padding-left: 18px; font-size: 14px; }

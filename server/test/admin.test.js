@@ -245,6 +245,27 @@ describe('AC-03 ciclo de vida del barbero', () => {
     assert.equal((await t.get('/api/admin/barbers/000000000000000000000000')).status, 404);
   });
 
+  test('horario de los barberos: una sola llamada con reglas y ausencias futuras de los aprobados', async () => {
+    const a = t.pro(0);
+    const off = await t.post(`/api/admin/barbers/${a._id}/time-off`, { fromDate: TUESDAY, reason: 'Médico' });
+    assert.equal(off.status, 201, JSON.stringify(off.json));
+    const r = await t.get('/api/admin/barbers/schedules');
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.timezone, TZ);
+    /* B y C están pendientes: solo aparece el aprobado. */
+    assert.deepEqual(r.json.barbers.map((x) => x.name), ['Barbero A']);
+    const row = r.json.barbers[0];
+    assert.equal(row.id, String(a._id));
+    assert.equal(row.rules.length, 5);
+    assert.deepEqual(Object.keys(row.rules[0]).sort(), ['end', 'start', 'weekday']);
+    assert.equal(row.timeOffs.length, 1);
+    assert.equal(row.timeOffs[0].reason, 'Médico');
+    assert.equal(row.timeOffs[0].startsAt, at('00:00', TUESDAY));
+    /* Solo el super admin. */
+    assert.equal((await t.get('/api/admin/barbers/schedules', await t.barberCookie(a))).status, 403);
+    assert.equal((await t.get('/api/admin/barbers/schedules', null)).status, 401);
+  });
+
   test('el admin edita servicios y disponibilidad de un barbero (queda auditado)', async () => {
     const c = t.pro(2);
     const r = await t.put(`/api/admin/barbers/${c._id}/services`, { serviceIds: ['corte', 'corte-barba'] });
@@ -998,7 +1019,7 @@ describe('AC-02 matriz de autorización', () => {
       /* Super admin */
       ['GET /api/admin/status', pub],
       ['GET /api/admin/overview', adminOnly], ['GET /api/admin/notifications', adminOnly], ['POST /api/admin/notifications/read', adminOnly], ['POST /api/admin/me/password', adminOnly],
-      ['GET /api/admin/barbers', adminOnly], ['GET /api/admin/barbers/:id', adminOnly, { path: `/api/admin/barbers/${C._id}` }],
+      ['GET /api/admin/barbers', adminOnly], ['GET /api/admin/barbers/schedules', adminOnly], ['GET /api/admin/barbers/:id', adminOnly, { path: `/api/admin/barbers/${C._id}` }],
       ...['approve', 'reject', 'suspend', 'reactivate', 'reopen'].map((a) => [`POST /api/admin/barbers/:id/${a}`, adminOnly, { path: `/api/admin/barbers/${C._id}/${a}` }]),
       ['PATCH /api/admin/barbers/:id/profile', adminOnly, { path: `/api/admin/barbers/${C._id}/profile` }], ['PUT /api/admin/barbers/:id/services', adminOnly, { path: `/api/admin/barbers/${C._id}/services` }],
       ['PUT /api/admin/barbers/:id/availability', adminOnly, { path: `/api/admin/barbers/${C._id}/availability` }], ['PUT /api/admin/barbers/:id/home-service', adminOnly, { path: `/api/admin/barbers/${C._id}/home-service` }],

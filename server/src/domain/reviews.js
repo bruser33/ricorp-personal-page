@@ -17,6 +17,8 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const REVIEW_WINDOW_DAYS = 60;
 export const PUBLIC_PAGE_SIZE = 6;
 export const ADMIN_PAGE_SIZE = 20;
+// Tope de `limit` en la lista del super admin: el panel pide todas de una vez (hasta este tope) y filtra en el navegador.
+export const ADMIN_MAX_LIMIT = 500;
 export const MAX_HIDE_REASON = 200;
 
 /* Momento en que terminó la cita: el último paso a `terminada` del historial (o, si no está, la hora de término). */
@@ -151,6 +153,8 @@ export function createReviews({ agenda, clock = Date.now, mailer, logger = conso
   /* ─── Super admin (las rutas validan el rol y auditan en domain/admin.js). */
   async function adminList(b, q = {}) {
     const page = Math.max(1, Number.parseInt(q.page, 10) || 1);
+    // `limit` opcional (por defecto 20, tope ADMIN_MAX_LIMIT): el panel lo usa para traer la lista completa en una sola carga.
+    const size = Math.min(ADMIN_MAX_LIMIT, Math.max(1, Number.parseInt(q.limit, 10) || ADMIN_PAGE_SIZE));
     const filter = { businessId: b._id };
     if (q.status) {
       if (!['visible', 'hidden'].includes(String(q.status))) throw new HttpError(400, 'invalid_status', 'Filtro inválido');
@@ -169,7 +173,7 @@ export function createReviews({ agenda, clock = Date.now, mailer, logger = conso
     }
     const base = { businessId: b._id };
     const [items, total, visible, hidden] = await Promise.all([
-      Review.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * ADMIN_PAGE_SIZE).limit(ADMIN_PAGE_SIZE).lean(),
+      Review.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * size).limit(size).lean(),
       Review.countDocuments(filter),
       Review.countDocuments({ ...base, status: 'visible' }),
       Review.countDocuments({ ...base, status: 'hidden' }),
@@ -177,7 +181,7 @@ export function createReviews({ agenda, clock = Date.now, mailer, logger = conso
     const owners = new Map((await User.find({ _id: { $in: items.map((r) => r.userId) } }, { name: 1, email: 1, status: 1 }).lean()).map((u) => [String(u._id), u]));
     return {
       page,
-      pages: Math.max(1, Math.ceil(total / ADMIN_PAGE_SIZE)),
+      pages: Math.max(1, Math.ceil(total / size)),
       total,
       counts: { visible, hidden },
       items: items.map((r) => {

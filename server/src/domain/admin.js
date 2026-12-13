@@ -20,6 +20,7 @@ import {
   ServiceCategory,
   DEFAULT_CATEGORY,
   SlotLock,
+  TimeOff,
   User,
 } from '../models/index.js';
 import { HttpError } from '../lib/errors.js';
@@ -240,6 +241,33 @@ export function createAdmin({ agenda, pro, clock = Date.now, mailer, logger = co
       items.push(row);
     }
     return { items, counts: Object.fromEntries(DECISIONS_STATUSES.map((s) => [s, counts.find((c) => c._id === s)?.n ?? 0])) };
+  }
+
+  /* Horario de los barberos (página Horario): reglas semanales y ausencias futuras de todos
+     los aprobados en 3 consultas, para no pedir la ficha de cada uno. */
+  async function barberSchedules(user) {
+    const b = await ctx(user);
+    const now = new Date(clock());
+    const ms = await Membership.find({ businessId: b._id, status: 'approved' }, { professionalId: 1 }).lean();
+    const ids = ms.map((m) => m.professionalId);
+    const [pros, rules, offs] = await Promise.all([
+      Professional.find({ _id: { $in: ids } }, { displayName: 1, photos: 1 }).lean(),
+      AvailabilityRule.find({ businessId: b._id, professionalId: { $in: ids } }).sort({ weekday: 1, start: 1 }).lean(),
+      TimeOff.find({ businessId: b._id, professionalId: { $in: ids }, endsAt: { $gt: now } }).sort({ startsAt: 1 }).lean(),
+    ]);
+    const mine = (list, p) => list.filter((x) => String(x.professionalId) === String(p._id));
+    return {
+      timezone: b.timezone,
+      barbers: pros
+        .sort((x, y) => x.displayName.localeCompare(y.displayName, 'es'))
+        .map((p) => ({
+          id: String(p._id),
+          name: p.displayName,
+          photo: p.photos?.[0] ? photoUrl(p.photos[0]) : null,
+          rules: mine(rules, p).map((r) => ({ weekday: r.weekday, start: r.start, end: r.end })),
+          timeOffs: mine(offs, p).map((o) => ({ id: String(o._id), startsAt: o.startsAt.toISOString(), endsAt: o.endsAt.toISOString(), reason: o.reason || '' })),
+        })),
+    };
   }
 
   async function loadBarber(b, id) {
@@ -1356,6 +1384,7 @@ export function createAdmin({ agenda, pro, clock = Date.now, mailer, logger = co
     barberSlots,
     customers,
     addBarberTimeOff,
+    barberSchedules,
     removeBarberTimeOff,
     listServices,
     createService,
