@@ -13,8 +13,8 @@ const HIDDEN = ['cancelada', 'expirada'];
 
 // /wstyle/pro/ — "Hola <nombre>, Agenda para hoy" (flujo principal 1): tarjetas por hora; sin citas, el aviso y "+".
 export default function TodayPage({ ctx }: { ctx: ProCtx }) {
-  const { me, setMe } = ctx;
-  const { data, error, reload, replace } = useAgendaRange(null, null);
+  const { me } = ctx;
+  const { data, error, reload, replace, unread, onUnreadChange } = useAgendaRange(null, null, me);
   const [sheet, setSheet] = useState<{ appt: ProAppointment; mode: SheetMode } | null>(null);
   const [invite, setInvite] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -30,7 +30,7 @@ export default function TodayPage({ ctx }: { ctx: ProCtx }) {
   }
 
   return (
-    <ProShell tab="hoy" operative unread={me?.unread ?? 0} onUnreadChange={(n) => me && setMe({ ...me, unread: n })} onOpenAppointment={openById}>
+    <ProShell tab="hoy" operative unread={unread} onUnreadChange={onUnreadChange} onOpenAppointment={openById}>
       <header className="pro-hello">
         <p className="pro-hello__hi">Hola {first},</p>
         <h1 className="ag-h1">Agenda para hoy</h1>

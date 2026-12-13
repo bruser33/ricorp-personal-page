@@ -699,7 +699,8 @@ export function createAgenda({ clock = Date.now, mailer, logger = console, front
   /* `extra.noShows` = Map precalculado con noShowsFor (listas); si no viene, se calcula para esta cita. */
   async function serialize(appt, role, b, now, extra = {}) {
     const guest = Boolean(extra.guest);
-    const pro = await Professional.findById(appt.professionalId).lean();
+    // En una agenda del mismo barbero evitamos volver a buscarlo por cada cita al refrescar.
+    const pro = extra.professional ?? await Professional.findById(appt.professionalId).lean();
     const tz = b.timezone;
     const p = appt.proposal?.startsAt ? appt.proposal : null;
     const out = {

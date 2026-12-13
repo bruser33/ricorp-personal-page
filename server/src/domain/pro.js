@@ -505,15 +505,17 @@ export function createPro({ agenda, clock = Date.now, mailer, logger = console, 
     if (to < from || addDays(from, 42) < to) throw new HttpError(400, 'invalid_range', 'Rango de fechas inválido');
     const rangeStart = new Date(zonedToUtc(from, '00:00', b.timezone));
     const rangeEnd = new Date(zonedToUtc(addDays(to, 1), '00:00', b.timezone));
-    const [appts, rules, offs, links, services] = await Promise.all([
+    const [appts, rules, offs, links, services, unread] = await Promise.all([
       Appointment.find({ businessId: b._id, professionalId: pro._id, startsAt: { $gte: rangeStart, $lt: rangeEnd } }).sort({ startsAt: 1 }),
       AvailabilityRule.find({ businessId: b._id, professionalId: pro._id }).lean(),
       TimeOff.find({ businessId: b._id, professionalId: pro._id, startsAt: { $lt: rangeEnd }, endsAt: { $gt: rangeStart } }).lean(),
       ProfessionalService.find({ businessId: b._id, professionalId: pro._id }).lean(),
       Service.find({ businessId: b._id, active: true }).sort({ order: 1 }).lean(),
+      // La campana del barbero también incluye las reservas fuera del rango visible.
+      role === 'barber' ? PanelNotification.countDocuments({ userId: actor._id, readAt: null }) : undefined,
     ]);
     const noShows = await agenda.noShowsFor(b, appts);
-    const serialized = await Promise.all(appts.map((a) => agenda.serialize(a, role, b, now, { noShows })));
+    const serialized = await Promise.all(appts.map((a) => agenda.serialize(a, role, b, now, { noShows, professional: pro })));
     const closures = (b.closures || []).map((c) => c.date);
     const days = [];
     for (let date = from; date <= to; date = addDays(date, 1)) {
@@ -537,6 +539,7 @@ export function createPro({ agenda, clock = Date.now, mailer, logger = console, 
       timezone: b.timezone,
       now: new Date(now).toISOString(),
       today,
+      ...(unread !== undefined ? { unread } : {}),
       professional: { id: String(pro._id), name: pro.displayName, homeService: serializePro(pro).homeService },
       services: services.filter((s) => mine.has(String(s._id))).map((s) => ({ id: s.slug, name: s.name, priceCLP: s.priceCLP, durationMin: s.durationMin, homeServiceAllowed: s.homeServiceAllowed !== false })),
       timeOffs: offs.map(serializeOff),

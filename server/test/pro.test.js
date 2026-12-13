@@ -494,6 +494,27 @@ describe('panel del barbero', () => {
     assert.equal(locks[0], at('15:00'));
   });
 
+  test('RN-16 reserva web para mañana: solo el barbero elegido recibe la cita y el aviso en su agenda', async () => {
+    const monday = `/api/pro/agenda?from=${MONDAY}&to=${MONDAY}`;
+    assert.equal((await get('/api/pro/agenda', cookieA)).json.unread, 0);
+    const id = await book(await makeClient(), at('13:00'));
+
+    // El domingo la campana ya avisa, aunque la cita corresponda al lunes.
+    const today = await get('/api/pro/agenda', cookieA);
+    assert.equal(today.json.unread, 1);
+    assert.deepEqual(today.json.days[0].appointments, []);
+    const mine = await get(monday, cookieA);
+    assert.deepEqual(mine.json.days[0].appointments.map((a) => a.id), [id]);
+    const other = await get(monday, cookieB);
+    assert.equal(other.json.unread, 0);
+    assert.deepEqual(other.json.days[0].appointments, []);
+
+    assert.equal((await post('/api/pro/notifications/read', {}, cookieA)).status, 200);
+    const read = await get(monday, cookieA);
+    assert.equal(read.json.unread, 0);
+    assert.deepEqual(read.json.days[0].appointments.map((a) => a.id), [id]);
+  });
+
   test('RN-16 notificaciones del panel: nueva cita y cancelación del cliente; marcar como leídas', async () => {
     const c = await makeClient({ name: 'Ana' });
     const id = await book(c, at('13:00'));
