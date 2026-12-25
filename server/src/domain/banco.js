@@ -184,11 +184,14 @@ export function createBanco({ env, clock, logger, frontUrl, mercadoPagoFetch = f
         return [502, { ok: false, error: 'mp_error' }];
       }
       const preId = String(pre.id ?? dataId);
-      let sub = await BancoSubscription.findOne({ 'mp.preapprovalId': preId });
-      if (!sub && /^[a-f0-9]{24}$/i.test(String(pre.external_reference || ''))) {
+      /* El dueño lo dice external_reference (= userId, lo pusimos al crear el preapproval y Mercado Pago
+         lo devuelve leído desde su API, no desde el cuerpo). El id del preapproval queda de respaldo. */
+      let sub = null;
+      if (/^[a-f0-9]{24}$/i.test(String(pre.external_reference || ''))) {
         const user = await User.findById(pre.external_reference);
         if (user) sub = await BancoSubscription.findOneAndUpdate({ userId: user._id }, { $setOnInsert: { status: 'pending', source: 'mp' } }, { upsert: true, new: true });
       }
+      if (!sub) sub = await BancoSubscription.findOne({ 'mp.preapprovalId': preId });
       if (!sub) return [200, { ok: true, ignored: 'unknown_subscription' }];
       /* Idempotencia por notificación: la misma (x-request-id) dos veces no hace nada. */
       const key = requestId || `${preId}:${pre.status}:${pre.last_modified || ''}`;

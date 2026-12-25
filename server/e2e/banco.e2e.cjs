@@ -1,6 +1,6 @@
 // e2e SPEC-75 (AC-09): visitante → registro/login → pago simulado vía webhook firmado → banco desbloqueado → cancelación.
 // Requiere: API en :4000 con los dobles (ver fake-edges.mjs y BANCO_ENV de banco-fakes.js), front en :5173, edges en :4010.
-// Uso: PW=<ruta a playwright-core> SHOTS=<carpeta> node test/e2e/banco.e2e.cjs
+// Uso: PW=<ruta a playwright-core> SHOTS=<carpeta> node e2e/banco.e2e.cjs
 const crypto = require('node:crypto');
 const { chromium } = require(process.env.PW);
 const FRONT = process.env.FRONT || 'http://localhost:5173';

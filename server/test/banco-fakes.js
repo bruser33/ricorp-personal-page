@@ -1,6 +1,6 @@
 /* Dobles del BORDE HTTP del Banco de proyectos (SPEC-75): Mercado Pago Suscripciones (preapproval)
    y la API REST de GitHub. Implementan `fetch` y registran cada llamada. La BD sigue siendo real.
-   También los usa test/e2e/fake-edges.mjs para el recorrido en el navegador. */
+   También los usa e2e/fake-edges.mjs para el recorrido en el navegador. */
 import { signManifest, signatureManifest } from '../src/lib/mercadopago.js';
 
 export const BANCO_MP_TOKEN = 'TEST-banco-token-de-prueba-no-mostrar';

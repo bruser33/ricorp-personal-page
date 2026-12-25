@@ -254,6 +254,17 @@ describe('banco de proyectos', () => {
       assert.equal((await api(ctx.base, 'GET', '/api/banco/projects', { cookie })).status, 200);
     });
 
+    test('external_reference manda sobre un id de preapproval repetido en otra suscripción', async () => {
+      const { user, cookie } = await makeClient();
+      const other = await makeClient();
+      const id = mp.seedPreapproval({ userId: user._id, status: 'authorized' });
+      await BancoSubscription.create({ userId: other.user._id, status: 'pending', mp: { preapprovalId: id } });
+      const r = await webhook(id);
+      assert.equal(r.json.status, 'active');
+      assert.equal((await api(ctx.base, 'GET', '/api/banco/projects', { cookie })).status, 200);
+      assert.equal((await api(ctx.base, 'GET', '/api/banco/projects', { cookie: other.cookie })).status, 402);
+    });
+
     test('otro tipo de notificación se ignora', async () => {
       const w = signedWebhook({ dataId: '123', ts: ctx.clock.now });
       const r = await api(ctx.base, 'POST', '/api/banco/webhook?data.id=123&type=payment', { body: { type: 'payment', data: { id: '123' } }, headers: w.headers });

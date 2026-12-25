@@ -1,11 +1,11 @@
 /* Dobles HTTP de Mercado Pago (preapproval) y GitHub para el recorrido e2e del Banco (SPEC-75).
-   Uso: node test/e2e/fake-edges.mjs [puerto=4010]
+   Uso: node e2e/fake-edges.mjs [puerto=4010]
    Server con MP_API_BASE=http://127.0.0.1:4010/mp, GITHUB_API_BASE=http://127.0.0.1:4010/gh y las
    credenciales de prueba de test/banco-fakes.js (BANCO_ENV). Extra para el e2e:
      POST /control/status {id, status}  → cambia el estado del preapproval ("el suscriptor pagó")
      GET  /control/state                → preapprovals, invitaciones y llamadas a GitHub */
 import http from 'node:http';
-import { fakeGithub, fakeMpSubscriptions } from '../banco-fakes.js';
+import { fakeGithub, fakeMpSubscriptions } from '../test/banco-fakes.js';
 
 const port = Number(process.argv[2] || 4010);
 const mp = fakeMpSubscriptions();
