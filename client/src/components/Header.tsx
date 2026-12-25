@@ -14,7 +14,11 @@ const NAV: { pagina: Pagina; clave: string }[] = [
   { pagina: 'contacto', clave: 'nav.contact' },
   { pagina: 'trayectoria', clave: 'nav.news' },
   { pagina: 'lab', clave: 'nav.lab' },
+  // SPEC-75: Banco de proyectos (las subpáginas /banco/ingresar y /banco/admin lo marcan como actual).
+  { pagina: 'banco', clave: 'nav.banco' },
 ];
+
+const actual = (pagina: Pagina, n: Pagina) => pagina === n || (n === 'banco' && pagina.startsWith('banco'));
 
 /* `introDone` = el logo del splash ya aterrizó en el header. En mobile ese es el
    momento en que el wordmark RICORP se retira y queda solo el botón de menú
@@ -70,7 +74,7 @@ export function Header({ introDone = false }: { introDone?: boolean }) {
               <a
                 key={n.pagina}
                 href={RUTAS[n.pagina]}
-                aria-current={pagina === n.pagina ? 'page' : undefined}
+                aria-current={actual(pagina, n.pagina) ? 'page' : undefined}
                 onClick={alNavegar(n.pagina, cancelGlide)}
               >
                 {t(n.clave)}
@@ -117,7 +121,7 @@ export function Header({ introDone = false }: { introDone?: boolean }) {
                 <a
                   key={n.pagina}
                   href={RUTAS[n.pagina]}
-                  aria-current={pagina === n.pagina ? 'page' : undefined}
+                  aria-current={actual(pagina, n.pagina) ? 'page' : undefined}
                   onClick={alNavegar(n.pagina, () => setOpen(false))}
                 >
                   {t(n.clave)}
