@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b5cff">
+<title>Hambai POS · demo · ricorp.cl</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- LOGIN -->
+<section id="login" class="screen login" aria-label="Iniciar sesión">
+  <div class="login-card">
+    <img src="icon.svg" alt="" class="login-logo" width="88" height="88">
+    <h1>Hambai POS</h1>
+    <p class="sub">Punto de venta en tu celular</p>
+    <form id="login-form" novalidate>
+      <label>Correo<input id="email" type="email" autocomplete="username" placeholder="caja@minimarket.cl"></label>
+      <label>Contraseña<input id="pass" type="password" autocomplete="current-password" placeholder="••••••"></label>
+      <p id="login-err" class="err" role="alert" hidden></p>
+      <button type="submit" class="btn primary block">Iniciar sesión</button>
+      <button type="button" id="demo-fill" class="btn ghost block">Entrar al demo</button>
+    </form>
+    <p class="fine">Versión 2026 de una app que desarrollé en 2016 (Ionic + PHP).</p>
+  </div>
+  <a class="sign" href="https://ricorp.cl" target="_blank" rel="noopener"><img src="../../ricorp-logo.svg" alt="">desarrollada por ricorp.cl</a>
+</section>
+
+<!-- CAJA -->
+<section id="pos" class="screen pos" hidden aria-label="Caja">
+  <header class="top">
+    <div class="brand"><img src="icon.svg" alt="" width="34" height="34"><b>Hambai POS</b><a class="by" href="https://ricorp.cl" target="_blank" rel="noopener" aria-label="desarrollada por ricorp.cl"><img src="../../ricorp-logo.svg" alt="ricorp.cl"></a></div>
+    <nav class="tabs" aria-label="Secciones">
+      <button class="tab on" data-view="caja">Caja</button>
+      <button class="tab" data-view="ventas">Ventas del día</button>
+    </nav>
+    <button class="icon-btn logout" id="logout" aria-label="Cerrar sesión">Salir</button>
+  </header>
+
+  <main class="layout">
+    <div class="view" id="view-caja">
+      <div class="finders">
+        <div class="field search">
+          <span aria-hidden="true">🔍</span>
+          <input id="q" type="search" placeholder="Buscar producto o categoría" aria-label="Buscar producto">
+        </div>
+        <form class="field code" id="code-form">
+          <span aria-hidden="true">▥</span>
+          <input id="code" inputmode="numeric" placeholder="Código de barras" aria-label="Código de barras">
+          <button type="submit" class="mini" aria-label="Buscar código">OK</button>
+          <button type="button" class="mini cam" id="scan" aria-label="Escanear con la cámara">📷</button>
+        </form>
+        <div class="chips" id="cats"></div>
+      </div>
+      <p id="toast" class="toast" role="status" hidden></p>
+      <ul class="products" id="products" aria-label="Productos"></ul>
+    </div>
+
+    <div class="view" id="view-ventas" hidden>
+      <div class="kpis">
+        <div class="kpi"><span>Total vendido</span><b id="k-total">$0</b></div>
+        <div class="kpi"><span>Ventas</span><b id="k-count">0</b></div>
+        <div class="kpi"><span>Ticket promedio</span><b id="k-avg">$0</b></div>
+      </div>
+      <h2 class="h2">Por medio de pago</h2>
+      <ul class="bypay" id="bypay"></ul>
+      <h2 class="h2">Ventas</h2>
+      <ul class="sales" id="sales"></ul>
+      <h2 class="h2">Stock bajo</h2>
+      <ul class="low" id="low"></ul>
+      <button class="btn ghost" id="reset">Reiniciar demo</button>
+    </div>
+
+    <aside class="cart" id="cart" aria-label="Compras">
+      <div class="cart-head"><h2>Compras</h2><span class="ch-act"><button class="icon-btn" id="clear" aria-label="Vaciar compras" title="Vaciar">🗑</button><button class="icon-btn cart-close" id="cart-close" aria-label="Cerrar compras" title="Cerrar">⌄</button></span></div>
+      <ul id="lines" class="lines"></ul>
+      <p class="empty" id="empty">Escanea o busca un producto para empezar.</p>
+      <div class="extra" id="extra-row" hidden><span id="extra-name"></span><b id="extra-amt"></b><button class="x" id="extra-del" aria-label="Quitar servicio extra">×</button></div>
+      <div class="totals">
+        <div><span>Neto</span><span id="t-net">$0</span></div>
+        <div><span>IVA 19 %</span><span id="t-iva">$0</span></div>
+        <div class="grand"><span>Total</span><b id="t-total">$0</b></div>
+      </div>
+      <div class="pay-row">
+        <button class="btn ghost" id="add-extra">+ Servicio extra</button>
+        <select id="pay" aria-label="Medio de pago">
+          <option>Efectivo</option><option>Débito</option><option>Crédito</option><option>Transferencia</option>
+        </select>
+      </div>
+      <label class="cash" id="cash-row">Recibido <input id="cash" inputmode="numeric" placeholder="$0"><span id="change"></span></label>
+      <button class="btn primary block" id="finish" disabled>Finalizar</button>
+    </aside>
+  </main>
+  <button class="cart-fab" id="cart-fab" aria-label="Ver compras">🛒 <b id="fab-total">$0</b><span id="fab-count">0</span></button>
+</section>
+
+<!-- FICHA -->
+<dialog id="detail" aria-labelledby="d-name">
+  <form method="dialog" class="sheet">
+    <button class="x close" value="cancel" aria-label="Cerrar">×</button>
+    <div class="d-top"><div class="d-img" id="d-img"></div>
+      <div><p class="d-cat" id="d-cat"></p><h3 id="d-name"></h3><p class="d-code" id="d-code"></p></div></div>
+    <span class="badge-out" id="d-out" hidden>Agotado</span>
+    <p class="d-desc" id="d-desc"></p>
+    <div class="d-price"><s id="d-normal"></s><span class="disc" id="d-disc"></span><b id="d-final"></b></div>
+    <p class="d-stock" id="d-stock"></p>
+    <div class="qty"><button type="button" id="d-minus" aria-label="Menos">−</button><output id="d-qty">1</output><button type="button" id="d-plus" aria-label="Más">+</button></div>
+    <button type="button" class="btn primary block" id="d-add">Agregar</button>
+  </form>
+</dialog>
+
+<!-- EXTRA -->
+<dialog id="extra-dlg" aria-labelledby="extra-title">
+  <form method="dialog" class="sheet" id="extra-form">
+    <button class="x close" value="cancel" aria-label="Cerrar">×</button>
+    <h3 id="extra-title">Servicio extra</h3>
+    <label>Nombre<input id="ex-name" value="Delivery"></label>
+    <label>Monto<input id="ex-amt" inputmode="numeric" value="1500"></label>
+    <button class="btn primary block" value="ok">Agregar</button>
+  </form>
+</dialog>
+
+<!-- ESCÁNER -->
+<dialog id="scan-dlg" aria-labelledby="scan-title">
+  <form method="dialog" class="sheet">
+    <button class="x close" value="cancel" aria-label="Cerrar">×</button>
+    <h3 id="scan-title">Escanear código</h3>
+    <div class="cam-box"><video id="cam" playsinline muted></video><div class="laser"></div></div>
+    <p class="fine" id="scan-msg">Apunta la cámara al código de barras.</p>
+    <p class="fine">¿Sin cámara? Toca un código de ejemplo:</p>
+    <div class="chips" id="sample-codes"></div>
+  </form>
+</dialog>
+
+<!-- COMPROBANTE -->
+<dialog id="receipt-dlg" aria-labelledby="r-title">
+  <form method="dialog" class="sheet receipt">
+    <h3 id="r-title">Venta realizada</h3>
+    <div class="paper" id="paper"></div>
+    <button class="btn primary block" value="ok" id="r-new">Nueva venta</button>
+  </form>
+</dialog>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
