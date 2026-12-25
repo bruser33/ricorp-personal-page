@@ -34,6 +34,8 @@ import { createReceiptStore } from './lib/receipts.js';
 import { createDepositRule, createDeposits } from './domain/deposits.js';
 import { createWaitlist } from './domain/waitlist.js';
 import { createWaitlistRouters } from './routes/waitlist.js';
+import { BANCO_WEBHOOK_PATH, createBanco } from './domain/banco.js';
+import { createBancoRouter } from './routes/banco.js';
 
 /* La app SIN listen ni connect: index.js conecta Mongo y escucha, y los tests
    (server/test/contact.test.js) la levantan en un puerto efímero con su
@@ -141,6 +143,9 @@ export function createApp({
   onSlotReleased = null,
   /* SPEC-60 RN-12: intentos de validar códigos de gift card por usuario + IP. */
   giftCardCheckLimit = CHECK_LIMIT,
+  /* SPEC-75: bordes HTTP del Banco de proyectos (Mercado Pago de ricorp.cl y GitHub); los tests los simulan. */
+  bancoMercadoPagoFetch = fetch,
+  githubFetch = fetch,
 } = {}) {
   onlinePayments = onlinePayments ?? { ready: Boolean(env.MP_ACCESS_TOKEN) };
   const app = express();
@@ -319,9 +324,17 @@ export function createApp({
     const [status, body] = await messaging.webhookReceive(req.rawBody, req.get('x-hub-signature-256'), req.body);
     res.status(status).json(body);
   }, logger));
+  /* Banco de proyectos de ricorp.cl (SPEC-75). El webhook va ANTES del router: es público (lo llama
+     Mercado Pago, sin cookie) y su autenticidad la da la firma x-signature. */
+  const banco = createBanco({ env, clock, logger, frontUrl, mercadoPagoFetch: bancoMercadoPagoFetch, githubFetch });
+  app.post(BANCO_WEBHOOK_PATH, needsDb, handle(async (req, res) => {
+    const [status, body] = await banco.webhook(req);
+    res.status(status).json(body);
+  }, logger));
+  app.use('/api/banco', needsDb, withSession, createBancoRouter({ banco, logger }));
   app.use('/api/pro', needsDb, withSession, createProRouter({ pro, env, clock, mailer: agendaMailer, logger, frontUrl, loginLimiter: authRouter.loginLimiter, billing, styles }));
   app.use('/api/admin', needsDb, withSession, createAdminRouter({ admin, logger, giftCards, styles }));
-  Object.assign(app.locals, { agenda, pro, admin, waitlist, styles, payments, billing, deposits, receipts, messaging, reviews, loyalty, giftCards, giftCardLimiter, agendaMailer, bookingLimiter, reviewLimiter, loginLimiter: authRouter.loginLimiter });
+  Object.assign(app.locals, { banco, agenda, pro, admin, waitlist, styles, payments, billing, deposits, receipts, messaging, reviews, loyalty, giftCards, giftCardLimiter, agendaMailer, bookingLimiter, reviewLimiter, loginLimiter: authRouter.loginLimiter });
 
   app.get('/api/health', (_req, res) => {
     /* 'unconfigured' y no 'dry-run' en Render: ahí sin mailer el envío es un 503,

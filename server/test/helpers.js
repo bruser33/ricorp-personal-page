@@ -109,6 +109,9 @@ export async function start({ now, geocoder, facebookFetch, googleFetch, env = {
     onSlotReleased: opts.onSlotReleased,
     /* SPEC-60: limitador de validación de códigos (alto por defecto para no interferir). */
     giftCardCheckLimit: opts.giftCardCheckLimit || { max: 1000, windowMs: 10 * MIN },
+    /* SPEC-75: bordes HTTP del Banco (Mercado Pago de ricorp.cl y GitHub) → dobles en test/banco-fakes.js. */
+    bancoMercadoPagoFetch: opts.bancoMercadoPagoFetch,
+    githubFetch: opts.githubFetch,
   });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));

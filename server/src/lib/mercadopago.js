@@ -67,6 +67,10 @@ export function createMercadoPagoClient({ accessToken, fetchImpl = fetch, baseUr
     /* Reembolso total: sin `amount` en el cuerpo. La clave de idempotencia es estable por
        pago, así un reintento después de un timeout no devuelve dos veces. */
     refund: (paymentId, { idempotencyKey }) => call('POST', `/v1/payments/${encodeURIComponent(String(paymentId))}/refunds`, { body: {}, idempotencyKey }),
+    /* SPEC-75: Suscripciones (preapproval) sin plan asociado y con status `pending`: MP devuelve
+       `init_point` para que el suscriptor ingrese su tarjeta en el checkout de Mercado Pago. */
+    createPreapproval: (body, { idempotencyKey } = {}) => call('POST', '/preapproval', { body, idempotencyKey }),
+    getPreapproval: (id) => call('GET', `/preapproval/${encodeURIComponent(String(id))}`),
   };
 }
 
