@@ -6,7 +6,7 @@ import type { MouseEvent } from 'react';
    recorre. El cambio de página no recarga: se reemplaza el contenido de <main>.
    GitHub Pages sirve esas rutas porque el build copia index.html a
    dist/contacto/, dist/trayectoria/ y dist/lab/ (scripts/paginas-spa.mjs). */
-export type Pagina = 'inicio' | 'contacto' | 'trayectoria' | 'lab';
+export type Pagina = 'inicio' | 'contacto' | 'trayectoria' | 'lab' | 'banco' | 'bancoIngresar' | 'bancoAdmin';
 
 export const RUTAS: Record<Pagina, string> = {
   inicio: '/',
@@ -14,6 +14,10 @@ export const RUTAS: Record<Pagina, string> = {
   trayectoria: '/trayectoria',
   // Planes de Ricorp Lab (SPEC-71: Mercado Pago para Chile, Whop para el extranjero).
   lab: '/lab',
+  // Banco de proyectos (SPEC-75): página pública/desbloqueada, login y admin de suscriptores.
+  banco: '/banco',
+  bancoIngresar: '/banco/ingresar',
+  bancoAdmin: '/banco/admin',
 };
 
 const EVENTO_RUTA = 'ricorp:ruta';
@@ -37,6 +41,9 @@ export function paginaDeUrl(): Pagina {
   if (path === RUTAS.contacto) return 'contacto';
   if (path === RUTAS.trayectoria) return 'trayectoria';
   if (path === RUTAS.lab) return 'lab';
+  if (path === RUTAS.banco) return 'banco';
+  if (path === RUTAS.bancoIngresar) return 'bancoIngresar';
+  if (path === RUTAS.bancoAdmin) return 'bancoAdmin';
   return 'inicio';
 }
 
