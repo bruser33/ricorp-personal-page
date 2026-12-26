@@ -12,13 +12,15 @@
     "seed:admin": "node src/seed-admin.js",
     "seed:catalog": "node src/seed.js --catalog",
     "seed:admin-demo": "node src/seed-admin-demo.js",
-    "seed:reviews-demo": "node src/seed-reviews-demo.js"
+    "seed:reviews-demo": "node src/seed-reviews-demo.js",
+    "seed:banco": "node src/seed/bancoPosts.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.22.3",
+    "marked": "^18.4.4",
     "mongoose": "^8.8.0",
     "multer": "^2.2.0",
     "nodemailer": "^10.2.1",

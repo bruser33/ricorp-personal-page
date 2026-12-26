@@ -27,10 +27,27 @@ export const LOGIN_LIMIT = { max: 5, windowMs: 15 * MIN };
 /* SPEC-72 RN-04: "Reenviar el correo" de confirmación, por usuario. */
 export const RESEND_LIMIT = { gapMs: MIN, max: 5, windowMs: HOUR };
 
-/* Solo rutas propias como destino de vuelta (sin open redirect). */
+/* Solo rutas propias como destino de vuelta (sin open redirect): /wstyle/… (WS Style) y, desde
+   SPEC-75, /banco y /banco/… (Banco de proyectos de ricorp.cl). Nunca `//host`, `\` ni `..`. */
 export function safeReturnTo(r, fallback = '/wstyle/cuenta/') {
   const s = String(r || '');
-  return /^\/wstyle\/[A-Za-z0-9\-_/?=&%.:+~]*$/.test(s) && !s.startsWith('//') ? s : fallback;
+  if (s.startsWith('//') || s.includes('\\') || s.includes('..')) return fallback;
+  if (/^\/wstyle\/[A-Za-z0-9\-_/?=&%.:+~]*$/.test(s)) return s;
+  if (/^\/banco(\/[A-Za-z0-9\-_/?=&%.+~]*)?$/.test(s)) return s;
+  return fallback;
+}
+
+/* SPEC-75: audiencia de la cuenta. 'ricorp' = Banco de proyectos; cualquier otra cosa = WS Style. */
+export const AUDIENCE_RICORP = 'ricorp';
+const audienceOf = (v) => (v === AUDIENCE_RICORP ? AUDIENCE_RICORP : 'wstyle');
+const isBancoPath = (p) => /^\/banco(\/|$|\?)/.test(String(p || ''));
+/* Suma la audiencia a una cuenta existente (entrar al banco con la cuenta de WS Style). */
+async function addAudience(user, audience) {
+  if (audience !== AUDIENCE_RICORP || user.audiences?.includes(audience)) return;
+  /* Cuenta previa sin el campo = WS Style: se conserva al sumar 'ricorp'. */
+  const prev = user.audiences?.length ? user.audiences : ['wstyle'];
+  user.audiences = [...prev, audience];
+  await User.updateOne({ _id: user._id }, { $set: { audiences: user.audiences } });
 }
 
 function fieldError(fields) {
@@ -112,12 +129,16 @@ export function createAuthRouter({ env, clock, mailer, logger, facebook, google 
   r.post('/register', h(async (req, res) => {
     const email = normEmail(req.body?.email);
     const name = cleanName(req.body?.name);
-    const phone = clMobile(req.body?.phone);
+    const rawPhone = String(req.body?.phone ?? '').trim();
+    const phone = clMobile(rawPhone);
     const password = String(req.body?.password ?? '');
+    /* SPEC-75: la cuenta del Banco (audiencia 'ricorp') no pide celular (es de WS Style). */
+    const audience = audienceOf(req.body?.audience);
+    const ricorp = audience === AUDIENCE_RICORP;
     const fields = {};
     if (!isEmail(email)) fields.email = 'invalid_email';
     if (!name) fields.name = 'required';
-    if (!phone) fields.phone = 'invalid_phone';
+    if (!phone && !(ricorp && !rawPhone)) fields.phone = 'invalid_phone';
     const pw = passwordProblem(password, email);
     if (pw) fields.password = pw;
     if (Object.keys(fields).length) throw fieldError(fields);
@@ -127,8 +148,9 @@ export function createAuthRouter({ env, clock, mailer, logger, facebook, google 
       user = await User.create({
         email,
         name,
-        phoneE164: phone,
-        roles: ['client'],
+        phoneE164: phone || undefined,
+        roles: ricorp ? [] : ['client'],
+        ...(ricorp ? { audiences: [AUDIENCE_RICORP] } : {}),
         identities: [{ provider: 'email', providerUserId: email, passwordHash: await hashPassword(password) }],
       });
     } catch (err) {
@@ -136,7 +158,9 @@ export function createAuthRouter({ env, clock, mailer, logger, facebook, google 
       throw err;
     }
     await startSession(res, user._id, { env, now: clock() });
-    const mailOk = await sendVerification(user);
+    /* El correo de confirmación todavía es de WS Style (marca y link): en el Banco el acceso lo da
+       el pago, no el correo, así que no se envía. */
+    const mailOk = ricorp ? false : await sendVerification(user);
     res.status(201).json({ user: publicUser(user), verificationSent: mailOk });
   }));
 
@@ -152,6 +176,7 @@ export function createAuthRouter({ env, clock, mailer, logger, facebook, google 
       throw new HttpError(401, 'invalid_credentials', 'Correo o contraseña incorrectos');
     }
     loginLimiter.clear(email);
+    await addAudience(user, audienceOf(req.body?.audience));
     await startSession(res, user._id, { env, now: clock() });
     res.json({ user: publicUser(user) });
   }));
@@ -452,7 +477,10 @@ export function createAuthRouter({ env, clock, mailer, logger, facebook, google 
     }
     const now = clock();
     const known = await User.findOne({ identities: { $elemMatch: { provider: 'google', providerUserId: profile.id } }, status: 'active' });
+    /* SPEC-75: entrar con Google desde /banco suma la audiencia 'ricorp' a la cuenta. */
+    const ggAudience = isBancoPath(returnTo) ? AUDIENCE_RICORP : 'wstyle';
     if (known) {
+      await addAudience(known, ggAudience);
       await startSession(res, known._id, { env, now });
       return res.redirect(302, front(returnTo, { gg: 'ok' }));
     }
@@ -476,6 +504,7 @@ export function createAuthRouter({ env, clock, mailer, logger, facebook, google 
       existing.identities.push({ provider: 'google', providerUserId: profile.id });
       existing.emailVerified = true;
       await existing.save();
+      await addAudience(existing, ggAudience);
       await startSession(res, existing._id, { env, now });
       return res.redirect(302, front(returnTo, { gg: 'ok' }));
     }
@@ -485,7 +514,8 @@ export function createAuthRouter({ env, clock, mailer, logger, facebook, google 
         email: profile.email,
         emailVerified: true,
         name: cleanName(profile.name) || profile.email.split('@')[0],
-        roles: ['client'],
+        roles: ggAudience === AUDIENCE_RICORP ? [] : ['client'],
+        ...(ggAudience === AUDIENCE_RICORP ? { audiences: [AUDIENCE_RICORP] } : {}),
         identities: [{ provider: 'google', providerUserId: profile.id }],
       });
     } catch (err) {

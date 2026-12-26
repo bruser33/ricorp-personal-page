@@ -912,7 +912,7 @@ describe('AC-02 matriz de autorización', () => {
   function allRoutes(app) {
     /* El primero que calza: '/api/wstyle/points' (SPEC-57) y '/api/<x>/waitlist' (SPEC-54) son routers aparte y van al
        final, porque el router de /api/wstyle (o /api/pro, /api/admin) también calza con ellos. */
-    const prefixes = ['/api/auth', '/api/wstyle', '/api/pro', '/api/admin', '/api/wstyle/points', '/api/wstyle/waitlist', '/api/pro/waitlist', '/api/admin/waitlist'];
+    const prefixes = ['/api/auth', '/api/wstyle', '/api/pro', '/api/admin', '/api/wstyle/points', '/api/wstyle/waitlist', '/api/pro/waitlist', '/api/admin/waitlist', '/api/banco'];
     const out = [];
     for (const layer of app._router.stack) {
       if (layer.route) {
@@ -981,6 +981,23 @@ describe('AC-02 matriz de autorización', () => {
       ['POST /api/wstyle/appointments/:id/deposit/pay-online', { anon: 401, client: 404, approved: 404, pending: 404, admin: 404 }, { path: `/api/wstyle/appointments/${appt}/deposit/pay-online` }],
       /* Webhook público: lo autentica la firma x-signature (sin firma → 401 para todos). */
       ['POST /api/payments/mp/webhook', { anon: 401, client: 401, approved: 401, pending: 401, admin: 401 }, { path: '/api/payments/mp/webhook?data.id=1&type=payment' }],
+      /* SPEC-75: Banco de proyectos de ricorp.cl. Sin credenciales de MP en este env: subscribe → 503;
+         repos solo con suscripción activa (402 a cualquiera sin pago); admin = superadmin. */
+      ['POST /api/banco/webhook', { anon: 401, client: 401, approved: 401, pending: 401, admin: 401 }, { path: '/api/banco/webhook?data.id=1&type=subscription_preapproval' }],
+      ['GET /api/banco/config', pub], ['GET /api/banco/me', logged], ['PUT /api/banco/me/github', logged],
+      ['POST /api/banco/subscribe', { anon: 401, client: 503, approved: 503, pending: 503, admin: 503 }],
+      ['GET /api/banco/projects', { anon: 401, client: 402, approved: 402, pending: 402, admin: 402 }],
+      ['GET /api/banco/admin/subscribers', adminOnly],
+      ['POST /api/banco/admin/subscribers/:id/grant', { ...adminOnly, admin: 404 }, { path: `/api/banco/admin/subscribers/${fake}/grant` }],
+      ['POST /api/banco/admin/subscribers/:id/revoke', { ...adminOnly, admin: 404 }, { path: `/api/banco/admin/subscribers/${fake}/revoke` }],
+      /* Posts: overview y post completo públicos (este env no tiene seed → 404); lo exclusivo pide sesión
+         (sin el post → 404). CRUD de posts y sincronizar accesos: solo superadmin. */
+      ['GET /api/banco/posts', pub], ['GET /api/banco/posts/:slug', pub, { path: '/api/banco/posts/hambai-pos' }],
+      ['GET /api/banco/posts/:slug/private', { anon: 401, client: 404, approved: 404, pending: 404, admin: 404 }, { path: '/api/banco/posts/hambai-pos/private' }],
+      ['POST /api/banco/admin/sync-access', adminOnly], ['GET /api/banco/admin/posts', adminOnly],
+      ['POST /api/banco/admin/posts', { ...adminOnly, admin: 400 }], ['POST /api/banco/admin/preview', adminOnly],
+      ['PUT /api/banco/admin/posts/:id', { ...adminOnly, admin: 404 }, { path: `/api/banco/admin/posts/${fake}` }],
+      ['DELETE /api/banco/admin/posts/:id', { ...adminOnly, admin: 404 }, { path: `/api/banco/admin/posts/${fake}` }],
       /* Barbero: registro (anónimo), perfil propio (aprobado y pendiente), operación (solo aprobado) */
       ['POST /api/pro/register', pub], ['POST /api/pro/facebook/register', pub],
       ['GET /api/pro/me', barberEdit], ['PATCH /api/pro/profile', barberEdit], ['PUT /api/pro/services', barberEdit], ['PUT /api/pro/availability', barberEdit],

@@ -4,6 +4,7 @@ import 'dotenv/config';
 import mongoose from 'mongoose';
 import { app } from './app.js';
 import { ensureSuperAdmin } from './seed-admin.js';
+import { seedBancoPosts } from './seed/bancoPosts.js';
 import { ensurePlatformDefaults } from './domain/pricing.js';
 import { Business } from './models/index.js';
 import { ensureCartaMigration, hoursFromSite, readContent } from './seed.js';
@@ -35,6 +36,8 @@ mongoose
     app.listen(PORT, () => console.log(`api on :${PORT}`));
     /* SPEC-34 RN-01: primer super admin desde SUPERADMIN_EMAIL/SUPERADMIN_PASSWORD. */
     ensureSuperAdmin().catch((err) => console.error('[admin] seed del super admin falló:', err.message));
+    /* SPEC-75: posts del Banco que falten (nunca pisa lo editado en /banco/admin). */
+    seedBancoPosts().then((r) => r.created && console.log(`[banco] ${r.created} post(s) sembrados`), (err) => console.error('[banco] seed:', err.message));
     /* RN-11/RN-12: expira citas sin confirmar y propuestas sin respuesta. Una sola
        instancia en Render free: un intervalo en proceso basta. */
     const quiet = (label) => (err) => {

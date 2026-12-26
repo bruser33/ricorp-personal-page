@@ -6,6 +6,10 @@ import { Projects } from './components/Projects';
 import { News } from './components/News';
 import { Contact } from './components/Contact';
 import { Lab } from './components/Lab';
+import { Banco } from './components/Banco';
+import { BancoIngresar } from './components/BancoIngresar';
+import { BancoAdmin } from './components/BancoAdmin';
+import { BancoPost } from './components/BancoPost';
 import { useReveal } from './hooks/useReveal';
 import { introTotalMs } from './intro';
 import { glideToSection, isGliding, prefersReducedMotion } from './lib/glideTo';
@@ -90,6 +94,10 @@ function useBlobMorph(enabled: boolean, pagina: string) {
       { id: 'trayectoria', scale: 1.6, anchor: '.news-featured__media', opacity: 1 },
       /* Página Lab: el glow detrás del título del hero. */
       { id: 'lab', scale: 1.4, anchor: '.lab-hero__title', opacity: 1 },
+      /* Banco (SPEC-75): glow detrás del título, igual que Lab. */
+      { id: 'banco', scale: 1.4, anchor: '.bk-hero__title', opacity: 1 },
+      { id: 'banco-ingresar', scale: 1.5, anchor: '.bk-auth__card', opacity: 1 },
+      { id: 'banco-post', scale: 1.4, anchor: '.bk-article__title', opacity: 1 },
     ];
     const grain = document.querySelector<HTMLElement>('.blob-grain');
     const header = () =>
@@ -359,6 +367,10 @@ export default function App() {
           {pagina === 'contacto' && siteReady && <Contact />}
           {pagina === 'trayectoria' && siteReady && <News />}
           {pagina === 'lab' && siteReady && <Lab />}
+          {pagina === 'banco' && siteReady && <Banco />}
+          {pagina === 'bancoIngresar' && siteReady && <BancoIngresar />}
+          {pagina === 'bancoAdmin' && siteReady && <BancoAdmin />}
+          {pagina === 'bancoPost' && siteReady && <BancoPost />}
         </main>
       </div>
     </>

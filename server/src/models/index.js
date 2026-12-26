@@ -4,6 +4,7 @@
    "Modelo de datos y consideraciones para escalar" de la spec). */
 import mongoose from 'mongoose';
 import { LOYALTY_MODELS } from './loyalty.js';
+import { BANCO_MODELS } from './banco.js';
 
 const { Schema } = mongoose;
 const ObjectId = Schema.Types.ObjectId;
@@ -226,6 +227,9 @@ const UserSchema = new Schema(
        a qué teléfono y desde dónde: reserva | cuenta | whatsapp). */
     whatsappOptIn: { accepted: Boolean, at: Date, phoneE164: String, source: String },
     roles: { type: [String], default: ['client'] },
+    /* SPEC-75: sitios en los que la persona tiene cuenta. Sin el campo = WS Style (cuentas previas).
+       'ricorp' = Banco de proyectos de ricorp.cl. Es la misma cuenta (un correo, una contraseña). */
+    audiences: { type: [String], default: undefined },
     identities: [IdentitySchema],
     status: { type: String, enum: ['active', 'deleted'], default: 'active' },
     deletedAt: Date,
@@ -807,6 +811,9 @@ export const ALL_MODELS = [
   Review,
   /* SPEC-57: puntos y canjes (models/loyalty.js). */
   ...LOYALTY_MODELS,
+  /* SPEC-75: suscripciones del Banco de proyectos (models/banco.js). */
+  ...BANCO_MODELS,
 ];
 
 export * from './loyalty.js';
+export * from './banco.js';

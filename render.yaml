@@ -98,3 +98,14 @@ services:
         sync: false
       - key: S3_SECRET_ACCESS_KEY
         sync: false
+      # Banco de proyectos de ricorp.cl (SPEC-75). Mercado Pago de la cuenta personal de Pedro
+      # (TEST-… mientras no haya inicio de actividades) y token de GitHub de bruser33 para dar
+      # acceso de solo lectura a los repos. Secretos solo acá (sync: false). Pasos en server/.env.example.
+      - key: BANCO_MP_ACCESS_TOKEN
+        sync: false
+      - key: BANCO_MP_WEBHOOK_SECRET
+        sync: false
+      - key: BANCO_PRICE_CLP
+        value: 17990
+      - key: GITHUB_BANCO_TOKEN
+        sync: false

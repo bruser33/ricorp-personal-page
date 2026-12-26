@@ -86,6 +86,8 @@ export function publicUser(u) {
     emailVerified: Boolean(u.emailVerified),
     phone: u.phoneE164 || null,
     roles: [...(u.roles || [])],
+    /* SPEC-75: sitios de la cuenta (sin el campo = WS Style). */
+    audiences: u.audiences?.length ? [...u.audiences] : ['wstyle'],
     providers: (u.identities || []).map((i) => i.provider),
     /* SPEC-53: última elección del cliente sobre los avisos por WhatsApp (null = nunca eligió). */
     whatsappOptIn: typeof u.whatsappOptIn?.accepted === 'boolean' ? u.whatsappOptIn.accepted : null,
