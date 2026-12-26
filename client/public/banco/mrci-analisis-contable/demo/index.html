@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b1d22">
+<title>MRCI Análisis · demo · ricorp.cl</title>
+<link rel="icon" href="icon.svg">
+<link rel="preload" href="fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol>
+    <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V3h10v6M7 17H4v-8h16v8h-3M7 14h10v7H7z"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h6"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c2 .7 3.2 2.6 3.7 5.5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+    <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M14.5 9.2c-.5-.8-1.4-1.2-2.5-1.2-1.6 0-2.7.8-2.7 2s1.1 1.7 2.7 2c1.6.3 2.8.9 2.8 2.1s-1.2 2-2.8 2c-1.2 0-2.2-.5-2.7-1.4M12 6.5v11"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></symbol>
+    <symbol id="i-trend" viewBox="0 0 24 24"><path d="M3 17 9 11l4 4 8-8M15 7h6v6"/></symbol>
+  </defs>
+</svg>
+
+<!-- LOGIN -->
+<section id="login" class="screen login" aria-label="Iniciar sesión">
+  <div class="login-art" aria-hidden="true">
+    <img src="img/hero.webp" alt="" width="900" height="1125">
+    <div class="art-copy">
+      <p class="eyebrow">Comparativo exploratorio de nómina</p>
+      <p class="art-quote">Cuánto le cuesta hoy su planilla y cuánto ahorraría mañana. En el celular, frente al cliente.</p>
+    </div>
+  </div>
+  <div class="login-panel">
+    <div class="login-card">
+      <div class="mark"><svg class="logo" viewBox="0 0 96 96" aria-hidden="true"><path d="M14 70 34 26l14 30z" fill="#19a3b5"/><path d="M48 56 62 26l20 44z" fill="#0f8a9b"/><path d="M34 26h28L48 56z" fill="#bfe8e0"/><path d="M14 70h68" stroke="#e9a23b" stroke-width="4" stroke-linecap="round"/></svg><span><b>MRCI</b><small>Análisis</small></span></div>
+      <h1>Bienvenida, bienvenido</h1>
+      <p class="sub">Ingresa con tu cuenta de MRCI para generar análisis o administrar el panel.</p>
+      <form id="login-form" novalidate>
+        <label class="fld">Correo<input id="email" type="email" autocomplete="username" placeholder="nombre@mrci.cl"></label>
+        <label class="fld">Contraseña<input id="pass" type="password" autocomplete="current-password" placeholder="••••••••"></label>
+        <p id="login-err" class="err" role="alert" hidden></p>
+        <button type="submit" class="btn primary block">Iniciar sesión</button>
+      </form>
+      <div class="demo-box">
+        <p>Demo sin registro</p>
+        <div class="demo-btns">
+          <button type="button" id="demo-seller" class="btn ghost"><img src="img/p01.webp" alt="" width="28" height="28">Entrar como vendedor</button>
+          <button type="button" id="demo-admin" class="btn ghost"><img src="img/p06.webp" alt="" width="28" height="28">Entrar como administrador</button>
+        </div>
+      </div>
+      <p class="fine">Este proyecto nació en 2017 (Ionic + PHP) para una firma de nómina y lleva años en implementación y actualizaciones. Así se ve hoy.</p>
+    </div>
+    <a class="sign" href="https://ricorp.cl" target="_blank" rel="noopener"><img src="/ricorp-logo.svg" alt="">desarrollada por ricorp.cl</a>
+  </div>
+</section>
+
+<!-- APP DEL VENDEDOR -->
+<section id="seller" class="screen seller" hidden aria-label="App del vendedor">
+  <header class="s-top">
+    <div class="s-brand"><svg class="logo" viewBox="0 0 96 96" aria-hidden="true"><path d="M14 70 34 26l14 30z" fill="#19a3b5"/><path d="M48 56 62 26l20 44z" fill="#0f8a9b"/><path d="M34 26h28L48 56z" fill="#bfe8e0"/></svg><b>MRCI</b><a class="by" href="https://ricorp.cl" target="_blank" rel="noopener" aria-label="desarrollada por ricorp.cl"><img src="/ricorp-logo.svg" alt="ricorp.cl"></a></div>
+    <nav class="s-tabs" aria-label="Secciones del vendedor">
+      <button class="s-tab on" data-view="new"><svg class="ic"><use href="#i-plus"/></svg><span>Nuevo análisis</span></button>
+      <button class="s-tab" data-view="list"><svg class="ic"><use href="#i-list"/></svg><span>Mis análisis</span></button>
+      <button class="s-tab" data-view="outbox"><svg class="ic"><use href="#i-send"/></svg><span>Enviados</span><i class="dot" id="outbox-count" hidden></i></button>
+    </nav>
+    <div class="who"><img id="s-avatar" src="img/p01.webp" alt="" width="34" height="34"><button class="icon-btn" id="s-logout" aria-label="Cerrar sesión"><svg class="ic"><use href="#i-out"/></svg></button></div>
+  </header>
+
+  <main class="s-main">
+    <!-- Nuevo análisis -->
+    <div class="view" id="v-new">
+      <div class="s-hello"><p class="eyebrow" id="s-hello-day"></p><h2 id="s-hello">Introduce los datos de entrada</h2></div>
+      <div class="new-grid">
+        <form id="an-form" class="card form" novalidate>
+          <div class="step"><span>1</span>Contacto</div>
+          <button type="button" class="contact-pick" id="pick-contact" aria-haspopup="dialog">
+            <span class="cp-empty" id="cp-empty"><svg class="ic"><use href="#i-user"/></svg>Seleccionar contacto</span>
+            <span class="cp-full" id="cp-full" hidden></span>
+            <svg class="ic chev"><use href="#i-chev"/></svg>
+          </button>
+          <p class="field-err" id="e-contact" hidden></p>
+
+          <div class="step"><span>2</span>Nómina</div>
+          <div class="row2">
+            <label class="fld">N.º de empleados<input id="f-emp" inputmode="numeric" value="25" aria-describedby="e-emp"></label>
+            <label class="fld">Remuneración bruta promedio<span class="money-in"><i>$</i><input id="f-sal" inputmode="numeric" value="850.000" aria-describedby="e-sal"></span></label>
+          </div>
+          <p class="field-err" id="e-emp" hidden></p>
+          <p class="field-err" id="e-sal" hidden></p>
+          <div class="row2">
+            <label class="fld">Tipo de negocio<select id="f-biz"></select></label>
+            <label class="fld">Región de los empleados<select id="f-region"></select></label>
+          </div>
+          <fieldset class="risk">
+            <legend>Riesgo de trabajo <small id="risk-hint"></small></legend>
+            <div class="seg" id="f-risk" role="radiogroup" aria-label="Nivel de riesgo"></div>
+          </fieldset>
+
+          <div class="step"><span>3</span>Resultados de la empresa <small>(opcional)</small></div>
+          <label class="switch"><input type="checkbox" id="f-results"><span></span>Incluir impacto en el estado de resultados</label>
+          <div class="row2" id="results-fields" hidden>
+            <label class="fld">Ventas anuales<span class="money-in"><i>$</i><input id="f-sales" inputmode="numeric" value="1.800.000.000"></span></label>
+            <label class="fld">Margen EBITDA actual<span class="money-in suf"><input id="f-margin" inputmode="decimal" value="9"><i>%</i></span></label>
+          </div>
+          <p class="field-err" id="e-sales" hidden></p>
+          <p id="form-err" class="toast-err" role="alert" hidden></p>
+          <button type="submit" class="btn primary block big" id="generate"><svg class="ic"><use href="#i-trend"/></svg>Generar análisis</button>
+        </form>
+
+        <aside class="card live" id="live" aria-live="polite">
+          <p class="eyebrow">Estimación en vivo</p>
+          <p class="live-label">Ahorro mensual estimado</p>
+          <p class="live-big" id="live-saving">$0</p>
+          <p class="live-sub" id="live-annual">$0 al año</p>
+          <div class="live-bars" id="live-bars"></div>
+          <ul class="live-facts" id="live-facts"></ul>
+        </aside>
+      </div>
+    </div>
+
+    <!-- Mis análisis -->
+    <div class="view" id="v-list" hidden>
+      <div class="s-hello"><p class="eyebrow">Tu cartera</p><h2>Mis análisis</h2></div>
+      <div class="mini-kpis">
+        <div><span>Análisis</span><b id="my-count">0</b></div>
+        <div><span>Ahorro propuesto / año</span><b id="my-saving">$0</b></div>
+        <div class="gold"><span>Comisiones proyectadas</span><b id="my-comm">$0</b></div>
+      </div>
+      <ul class="an-list" id="my-list"></ul>
+      <div class="empty" id="my-empty" hidden><img src="img/empty.webp" alt="" width="180" height="180"><p>Todavía no generas análisis. Empieza por un contacto.</p></div>
+    </div>
+
+    <!-- Enviados -->
+    <div class="view" id="v-outbox" hidden>
+      <div class="s-hello"><p class="eyebrow">Bandeja de salida (simulada)</p><h2>Informes enviados</h2></div>
+      <ul class="mail-list" id="mail-list"></ul>
+      <div class="empty" id="mail-empty" hidden><img src="img/empty.webp" alt="" width="180" height="180"><p>Aquí verás los informes que envíes a tus contactos.</p></div>
+    </div>
+  </main>
+</section>
+
+<!-- PANEL ADMIN -->
+<section id="admin" class="screen admin" hidden aria-label="Panel de administración">
+  <aside class="side" id="side">
+    <div class="side-brand"><svg class="logo" viewBox="0 0 96 96" aria-hidden="true"><path d="M14 70 34 26l14 30z" fill="#19a3b5"/><path d="M48 56 62 26l20 44z" fill="#0f8a9b"/><path d="M34 26h28L48 56z" fill="#bfe8e0"/></svg><span><b>MRCI</b><small>Panel</small></span></div>
+    <nav class="side-nav" aria-label="Secciones del panel">
+      <button class="nav on" data-sec="dash"><svg class="ic"><use href="#i-grid"/></svg><span>Tablero</span></button>
+      <button class="nav" data-sec="analyses"><svg class="ic"><use href="#i-doc"/></svg><span>Análisis</span></button>
+      <button class="nav" data-sec="constants"><svg class="ic"><use href="#i-sliders"/></svg><span>Constantes</span></button>
+      <button class="nav" data-sec="risks"><svg class="ic"><use href="#i-shield"/></svg><span>Riesgo y negocios</span></button>
+      <button class="nav" data-sec="sellers"><svg class="ic"><use href="#i-users"/></svg><span>Vendedores</span></button>
+    </nav>
+    <div class="side-foot">
+      <div class="me"><img src="img/p06.webp" alt="" width="36" height="36"><span><b id="a-name">Carolina Vidal</b><small>Gerenta comercial</small></span></div>
+      <button class="btn ghost-dark sm" id="a-reset"><svg class="ic"><use href="#i-refresh"/></svg>Reiniciar demo</button>
+      <button class="btn ghost-dark sm" id="a-logout"><svg class="ic"><use href="#i-out"/></svg>Salir</button>
+      <a class="sign" href="https://ricorp.cl" target="_blank" rel="noopener"><img src="/ricorp-logo.svg" alt="">desarrollada por ricorp.cl</a>
+    </div>
+  </aside>
+  <main class="a-main">
+    <!-- Tablero -->
+    <div class="sec" id="sec-dash">
+      <div class="a-head"><div><p class="eyebrow">Gerencia comercial</p><h2>Tablero</h2></div><p class="a-date" id="a-date"></p></div>
+      <div class="kpis">
+        <div class="kpi"><span>Análisis generados</span><b id="k-count">0</b><small id="k-count-sub"></small></div>
+        <div class="kpi"><span>Ahorro anual propuesto</span><b id="k-saving">$0</b><small>sin contar perdidos</small></div>
+        <div class="kpi"><span>Tasa de cierre</span><b id="k-close">0 %</b><small id="k-close-sub"></small></div>
+        <div class="kpi gold"><span>Comisiones por pagar</span><b id="k-comm">$0</b><small>análisis ganados</small></div>
+      </div>
+      <div class="charts">
+        <figure class="card chart wide"><figcaption><b>Ahorro anual propuesto por mes</b><small>Barras: ahorro · número: análisis del mes</small></figcaption><div id="ch-month"></div></figure>
+        <figure class="card chart"><figcaption><b>Ranking de vendedores</b><small>Ahorro anual de análisis ganados</small></figcaption><div id="ch-rank"></div></figure>
+        <figure class="card chart"><figcaption><b>Embudo comercial</b><small>Análisis por estado</small></figcaption><div id="ch-funnel"></div></figure>
+      </div>
+    </div>
+
+    <!-- Análisis -->
+    <div class="sec" id="sec-analyses" hidden>
+      <div class="a-head"><div><p class="eyebrow">Todos los vendedores</p><h2>Análisis</h2></div>
+        <div class="filters"><label class="search-in"><svg class="ic"><use href="#i-search"/></svg><input id="an-q" type="search" placeholder="Empresa o vendedor" aria-label="Filtrar análisis"></label></div></div>
+      <div class="card table-wrap"><table class="tbl" id="an-table"><thead><tr><th>N.º</th><th>Fecha</th><th>Empresa</th><th>Vendedor</th><th class="num">Empleados</th><th class="num">Ahorro anual</th><th class="num">Comisión</th><th>Estado</th><th></th></tr></thead><tbody></tbody></table></div>
+    </div>
+
+    <!-- Constantes -->
+    <div class="sec" id="sec-constants" hidden>
+      <div class="a-head"><div><p class="eyebrow">Alimentan cada análisis nuevo</p><h2>Constantes</h2></div></div>
+      <form id="const-form" class="const-grid" novalidate></form>
+      <p class="note">Los análisis ya generados guardan una copia de las constantes con que se calcularon; un cambio aquí solo afecta a los nuevos.</p>
+    </div>
+
+    <!-- Riesgo -->
+    <div class="sec" id="sec-risks" hidden>
+      <div class="a-head"><div><p class="eyebrow">Ley 16.744 y perfil del cliente</p><h2>Riesgo y tipos de negocio</h2></div></div>
+      <div class="two">
+        <form class="card pad" id="risk-form" novalidate><h3>Cotización adicional por nivel de riesgo</h3><div id="risk-rows"></div><button class="btn primary">Guardar niveles</button></form>
+        <form class="card pad" id="biz-form" novalidate><h3>Tipos de negocio y nivel sugerido</h3><div id="biz-rows"></div><button class="btn primary">Guardar tipos</button></form>
+      </div>
+    </div>
+
+    <!-- Vendedores -->
+    <div class="sec" id="sec-sellers" hidden>
+      <div class="a-head"><div><p class="eyebrow">Equipo comercial</p><h2>Vendedores</h2></div><button class="btn primary" id="new-seller"><svg class="ic"><use href="#i-plus"/></svg>Nuevo vendedor</button></div>
+      <ul class="sellers" id="sellers"></ul>
+    </div>
+  </main>
+  <nav class="a-tabbar" aria-label="Secciones del panel (móvil)">
+    <button class="nav on" data-sec="dash"><svg class="ic"><use href="#i-grid"/></svg><span>Tablero</span></button>
+    <button class="nav" data-sec="analyses"><svg class="ic"><use href="#i-doc"/></svg><span>Análisis</span></button>
+    <button class="nav" data-sec="constants"><svg class="ic"><use href="#i-sliders"/></svg><span>Constantes</span></button>
+    <button class="nav" data-sec="risks"><svg class="ic"><use href="#i-shield"/></svg><span>Riesgo</span></button>
+    <button class="nav" data-sec="sellers"><svg class="ic"><use href="#i-users"/></svg><span>Equipo</span></button>
+  </nav>
+</section>
+
+<!-- INFORME (compartido) -->
+<section id="report" class="screen report-screen" hidden aria-label="Informe">
+  <div class="r-bar">
+    <button class="btn ghost-dark sm" id="r-back"><svg class="ic"><use href="#i-back"/></svg>Volver</button>
+    <p class="r-sent" id="r-sent" hidden><svg class="ic"><use href="#i-check"/></svg><span></span></p>
+    <button class="btn primary sm" id="r-print"><svg class="ic"><use href="#i-print"/></svg>Guardar PDF</button>
+  </div>
+  <article class="doc" id="report-doc"></article>
+</section>
+
+<!-- Diálogo contacto -->
+<dialog id="contact-dlg" aria-labelledby="ct-title">
+  <div class="sheet">
+    <div class="sheet-head"><h3 id="ct-title">Escoger contacto</h3><button class="icon-btn" data-close aria-label="Cerrar"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <label class="search-in"><svg class="ic"><use href="#i-search"/></svg><input id="ct-q" type="search" placeholder="Nombre o empresa" aria-label="Buscar contacto"></label>
+    <ul class="ct-list" id="ct-list"></ul>
+    <details class="ct-new" id="ct-new">
+      <summary><svg class="ic"><use href="#i-plus"/></svg>Nuevo contacto</summary>
+      <form id="ct-form" novalidate>
+        <label class="fld">Nombre<input id="ct-name"></label>
+        <div class="row2"><label class="fld">Cargo<input id="ct-role"></label><label class="fld">Empresa<input id="ct-company"></label></div>
+        <label class="fld">Correo<input id="ct-email" type="email"></label>
+        <p class="field-err" id="ct-err" hidden></p>
+        <button class="btn primary block">Guardar y seleccionar</button>
+      </form>
+    </details>
+  </div>
+</dialog>
+
+<!-- Diálogo comisión -->
+<dialog id="confirm-dlg" aria-labelledby="cf-title">
+  <div class="sheet confirm">
+    <div class="cf-coin"><svg class="ic"><use href="#i-coin"/></svg></div>
+    <h3 id="cf-title">Tu comisión proyectada</h3>
+    <p class="cf-amount" id="cf-amount">$0</p>
+    <p class="cf-detail" id="cf-detail"></p>
+    <div class="cf-sum" id="cf-sum"></div>
+    <p class="fine">Al aceptar, el informe se envía a <b id="cf-to"></b>. La comisión queda por pagar cuando el análisis se gane.</p>
+    <div class="cf-btns"><button class="btn ghost" data-close id="cf-cancel">Revisar datos</button><button class="btn primary" id="cf-ok">Aceptar y enviar</button></div>
+  </div>
+</dialog>
+
+<!-- Diálogo vendedor -->
+<dialog id="seller-dlg" aria-labelledby="sd-title">
+  <form class="sheet" id="seller-form" novalidate>
+    <div class="sheet-head"><h3 id="sd-title">Nuevo vendedor</h3><button type="button" class="icon-btn" data-close aria-label="Cerrar"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <label class="fld">Nombre completo<input id="sd-name"></label>
+    <label class="fld">Correo<input id="sd-email" type="email"></label>
+    <div class="row2"><label class="fld">Sucursal<input id="sd-branch" value="Santiago Centro"></label><label class="fld">Comisión %<input id="sd-rate" inputmode="decimal" value="10"></label></div>
+    <p class="field-err" id="sd-err" hidden></p>
+    <button class="btn primary block">Crear vendedor</button>
+  </form>
+</dialog>
+
+<p id="toast" class="toast" role="status" hidden></p>
+
+<script src="data.js"></script>
+<script src="calc.js"></script>
+<script src="charts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

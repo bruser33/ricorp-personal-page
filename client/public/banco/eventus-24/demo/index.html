@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0c0a0d">
+<title>Eventus 24 · demo · ricorp.cl</title>
+<link rel="icon" href="icon.svg">
+<link rel="preload" href="fonts/big-shoulders.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.4-9.3-9.2C1.5 8 3.6 4.5 7.1 4.5c2 0 3.6 1.1 4.9 2.9 1.3-1.8 2.9-2.9 4.9-2.9 3.5 0 5.6 3.5 4.4 6.8-1.8 4.8-9.3 9.2-9.3 9.2z" fill="currentColor"/></symbol>
+    <symbol id="i-heart-o" viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.4-9.3-9.2C1.5 8 3.6 4.5 7.1 4.5c2 0 3.6 1.1 4.9 2.9 1.3-1.8 2.9-2.9 4.9-2.9 3.5 0 5.6 3.5 4.4 6.8-1.8 4.8-9.3 9.2-9.3 9.2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7.5 7.5 4.5-4.5 4.5 4.5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></g></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="m10 9.2 5 2.8-5 2.8z" fill="currentColor"/></g></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></g></symbol>
+    <symbol id="i-cal-plus" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M12 13v5M9.5 15.5h5"/></g></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M6.6 3.5h2.6l1.4 4.1-2 1.4a12 12 0 0 0 6.4 6.4l1.4-2 4.1 1.4v2.6a2.2 2.2 0 0 1-2.4 2.2C10.6 19.1 4.9 13.4 4.4 5.9a2.2 2.2 0 0 1 2.2-2.4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></g></symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></g></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20.5c1.2-3.7 4-5.5 7.5-5.5s6.3 1.8 7.5 5.5"/></g></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.4"/></g></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></g></symbol>
+    <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2V10a2 2 0 0 0 0 4v2.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V14a2 2 0 0 0 0-4zM14.5 5.5v13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-dasharray="0"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3.5 12.6V4.5a1 1 0 0 1 1-1h8.1l8 8a1.4 1.4 0 0 1 0 2l-7.1 7.1a1.4 1.4 0 0 1-2 0z"/><circle cx="8" cy="8" r="1.5"/></g></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.9-3.2 3.3-4.8 6.5-4.8s5.6 1.6 6.5 4.8"/><path d="M15.5 5.3a3.5 3.5 0 0 1 0 6.4M18 14.9c1.8.7 3 2.3 3.5 4.6"/></g></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5S9.5 6.1 12 3.5z"/></g></symbol>
+    <symbol id="i-ig" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r=".9" fill="currentColor"/></g></symbol>
+    <symbol id="i-fb" viewBox="0 0 24 24"><path d="M13.5 21v-7.5h2.6l.4-3h-3v-1.9c0-.9.3-1.5 1.5-1.5h1.6V4.4a21 21 0 0 0-2.4-.1c-2.4 0-4 1.4-4 4.1v2.1H7.5v3h2.7V21z" fill="currentColor"/></symbol>
+    <symbol id="i-wa" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 20l1.2-3.8A8.5 8.5 0 1 1 8 19z"/><path d="M9 8.5c0 3.5 3 6.5 6.5 6.5l1-1.6-2-1-1 .9a5 5 0 0 1-2.8-2.8l.9-1-1-2z" fill="currentColor" stroke="none"/></g></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></g></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 4.5 6v5.5c0 4.6 3.1 8 7.5 9.5 4.4-1.5 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10" stroke-linecap="round"/></g></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></g></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z M13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-dl" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/></g></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></g></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5"/></g></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3.5 7.5 7 11M3.5 7.5H17M17 13l3.5 3.5L17 20M20.5 16.5H7"/></g></symbol>
+  </defs>
+</svg>
+
+<!-- LOGIN -->
+<section id="login" class="screen login" aria-label="Iniciar sesión">
+  <div class="login-art" aria-hidden="true"><img src="img/hero.webp" alt=""></div>
+  <div class="login-panel">
+    <h1 class="wordmark big">Eventus<span>24</span></h1>
+    <p class="login-tag">Lo que pasa hoy en tu ciudad, en un solo lugar.</p>
+    <form id="login-form" novalidate>
+      <button type="button" class="btn fb block" id="fb-login"><svg><use href="#i-fb"/></svg>Continuar con Facebook</button>
+      <div class="or"><span>o con tu cuenta</span></div>
+      <label class="field"><span>Correo</span><input id="email" type="email" autocomplete="username" placeholder="tu@correo.cl"></label>
+      <label class="field"><span>Contraseña</span><input id="pass" type="password" autocomplete="current-password" placeholder="••••••••"></label>
+      <p id="login-err" class="err" role="alert" hidden></p>
+      <button type="submit" class="btn primary block">Entrar</button>
+      <fieldset class="demo-box">
+        <legend>Entrar al demo como</legend>
+        <div class="seg" role="radiogroup" aria-label="Actor del demo">
+          <label><input type="radio" name="demo-role" value="attendee" checked><span>Asistente</span></label>
+          <label><input type="radio" name="demo-role" value="organizer"><span>Organizador</span></label>
+          <label><input type="radio" name="demo-role" value="moderator"><span>Moderador</span></label>
+        </div>
+        <button type="button" id="demo-fill" class="btn ghost block">Entrar al demo</button>
+      </fieldset>
+    </form>
+    <p class="fine">Nació en 2016 como app Ionic + PHP; así se ve hoy.</p>
+    <a class="sign" href="https://ricorp.cl" target="_blank" rel="noopener"><span>desarrollada por</span><img src="/ricorp-logo.svg" alt="ricorp.cl"></a>
+  </div>
+</section>
+
+<!-- CIUDAD -->
+<section id="city" class="screen city" hidden aria-label="Elegir ciudad">
+  <div class="city-card">
+    <p class="eyebrow">Paso 2 de 2</p>
+    <h2 class="display">¿Dónde quieres<br>salir?</h2>
+    <label class="field"><span>País</span><select id="country"></select></label>
+    <label class="field"><span>Ciudad</span><select id="city-sel"></select></label>
+    <button class="btn primary block" id="city-go">Ver eventos</button>
+  </div>
+</section>
+
+<!-- APP -->
+<section id="app" class="screen app" hidden>
+  <aside class="side" aria-label="Navegación">
+    <div class="side-brand"><span class="wordmark">Eventus<span>24</span></span></div>
+    <nav class="nav" id="nav" aria-label="Secciones">
+      <button class="nav-btn" data-view="explore"><svg><use href="#i-compass"/></svg><span>Explorar</span></button>
+      <button class="nav-btn" data-view="search"><svg><use href="#i-search"/></svg><span>Buscar</span></button>
+      <button class="nav-btn" data-view="calendar" data-roles="attendee moderator"><svg><use href="#i-cal"/></svg><span>Calendario</span></button>
+      <button class="nav-btn" data-view="mine" data-roles="organizer"><svg><use href="#i-grid"/></svg><span>Mis eventos</span></button>
+      <button class="nav-btn" data-view="mod" data-roles="moderator"><svg><use href="#i-shield"/></svg><span>Moderación</span><b class="pill-n" id="mod-n" hidden></b></button>
+      <button class="nav-btn" data-view="profile"><svg><use href="#i-user"/></svg><span>Perfil</span></button>
+    </nav>
+    <a class="side-sign" href="https://ricorp.cl" target="_blank" rel="noopener"><span>desarrollada por</span><img src="/ricorp-logo.svg" alt="ricorp.cl"></a>
+  </aside>
+
+  <div class="main">
+    <header class="top">
+      <span class="wordmark sm">Eventus<span>24</span></span>
+      <button class="city-pill" id="city-pill" aria-label="Cambiar ciudad"><svg><use href="#i-pin"/></svg><span id="city-name"></span><svg class="d"><use href="#i-down"/></svg></button>
+      <a class="by" href="https://ricorp.cl" target="_blank" rel="noopener" aria-label="desarrollada por ricorp.cl"><img src="/ricorp-logo.svg" alt="ricorp.cl"></a>
+    </header>
+
+    <!-- EXPLORAR -->
+    <div class="view" id="view-explore">
+      <div class="hello"><p class="eyebrow" id="today-label"></p><h2 class="display" id="hello-title">Qué hacer hoy</h2></div>
+      <div class="tabs" role="tablist" aria-label="Ventana de tiempo">
+        <button role="tab" class="tab on" data-win="today" aria-selected="true">Hoy</button>
+        <button role="tab" class="tab" data-win="week" aria-selected="false">Semana</button>
+        <button role="tab" class="tab" data-win="fav" aria-selected="false">Destacados</button>
+        <i class="tab-ink" aria-hidden="true"></i>
+      </div>
+      <p class="count" id="feed-count" aria-live="polite"></p>
+      <ul class="cards" id="feed" aria-label="Eventos"></ul>
+    </div>
+
+    <!-- BUSCAR -->
+    <div class="view" id="view-search" hidden>
+      <div class="hello"><p class="eyebrow">Buscar</p><h2 class="display">Encuentra tu plan</h2></div>
+      <label class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Busca por nombre, lugar o #etiqueta" aria-label="Buscar eventos"></label>
+      <div class="chips" id="cats" aria-label="Categorías"></div>
+      <div class="tagcloud" id="tags" aria-label="Etiquetas populares"></div>
+      <p class="count" id="search-count" aria-live="polite"></p>
+      <ul class="cards" id="results" aria-label="Resultados"></ul>
+    </div>
+
+    <!-- CALENDARIO -->
+    <div class="view" id="view-calendar" hidden>
+      <div class="hello"><p class="eyebrow">Mi calendario</p><h2 class="display" id="cal-title"></h2></div>
+      <div class="cal-wrap">
+        <div class="cal">
+          <div class="cal-head"><button class="icon-btn" id="cal-prev" aria-label="Mes anterior"><svg><use href="#i-back"/></svg></button><b id="cal-month"></b><button class="icon-btn" id="cal-next" aria-label="Mes siguiente"><svg><use href="#i-chev"/></svg></button></div>
+          <div class="cal-grid" id="cal-grid"></div>
+        </div>
+        <div class="agenda">
+          <div class="agenda-head"><h3>Agenda</h3><button class="btn ghost sm" id="ics-all"><svg><use href="#i-dl"/></svg>Exportar .ics</button></div>
+          <ul class="rows" id="agenda"></ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- MIS EVENTOS (organizador) -->
+    <div class="view" id="view-mine" hidden>
+      <div class="hello row"><div><p class="eyebrow" id="org-name"></p><h2 class="display">Mis eventos</h2></div><button class="btn primary" id="new-event"><svg><use href="#i-plus"/></svg>Nuevo evento</button></div>
+      <div class="kpis" id="org-kpis"></div>
+      <ul class="rows big" id="mine"></ul>
+    </div>
+
+    <!-- MODERACIÓN -->
+    <div class="view" id="view-mod" hidden>
+      <div class="hello"><p class="eyebrow">Panel de moderación</p><h2 class="display">Por revisar</h2></div>
+      <div class="kpis" id="mod-kpis"></div>
+      <ul class="queue" id="queue"></ul>
+    </div>
+
+    <!-- PERFIL -->
+    <div class="view" id="view-profile" hidden>
+      <div class="profile">
+        <div class="avatar xl" id="me-avatar"></div>
+        <h2 class="display" id="me-name"></h2>
+        <p class="muted" id="me-role"></p>
+      </div>
+      <ul class="menu">
+        <li><button id="go-city"><svg><use href="#i-pin"/></svg>Cambiar ciudad<svg class="c"><use href="#i-chev"/></svg></button></li>
+        <li><button id="switch-role"><svg><use href="#i-swap"/></svg>Cambiar de actor (demo)<svg class="c"><use href="#i-chev"/></svg></button></li>
+        <li><button id="reset"><svg><use href="#i-reset"/></svg>Reiniciar demo<svg class="c"><use href="#i-chev"/></svg></button></li>
+        <li><button id="logout"><svg><use href="#i-out"/></svg>Cerrar sesión<svg class="c"><use href="#i-chev"/></svg></button></li>
+      </ul>
+      <p class="fine center">Demo con datos inventados: no vende entradas ni publica en redes.</p>
+      <a class="sign center" href="https://ricorp.cl" target="_blank" rel="noopener"><span>desarrollada por</span><img src="/ricorp-logo.svg" alt="ricorp.cl"></a>
+    </div>
+  </div>
+
+  <nav class="bottom" id="bottom" aria-label="Secciones (móvil)"></nav>
+</section>
+
+<p id="toast" class="toast" role="status" hidden></p>
+
+<!-- DETALLE -->
+<dialog id="detail" class="detail" aria-labelledby="d-title">
+  <div class="d-wrap">
+    <div class="d-cover">
+      <img id="d-img" alt="">
+      <button class="icon-btn glass d-close" id="d-close" aria-label="Cerrar"><svg><use href="#i-back"/></svg></button>
+      <div class="d-cover-txt">
+        <span class="chip on" id="d-cat"></span>
+        <h3 id="d-title"></h3>
+        <p id="d-when"></p>
+      </div>
+    </div>
+    <div class="d-body">
+      <div class="d-actions">
+        <button class="act" id="a-like" aria-pressed="false"><span class="act-i"><svg><use href="#i-heart-o"/></svg></span><b id="d-likes">0</b></button>
+        <button class="act" id="a-share"><span class="act-i"><svg><use href="#i-share"/></svg></span><b>Compartir</b></button>
+        <button class="act" id="a-videos"><span class="act-i"><svg><use href="#i-play"/></svg></span><b>Videos</b></button>
+        <button class="act" id="a-cal" aria-pressed="false"><span class="act-i"><svg><use href="#i-cal-plus"/></svg></span><b id="a-cal-l">Calendario</b></button>
+        <a class="act" id="a-call" href="#"><span class="act-i"><svg><use href="#i-phone"/></svg></span><b>Llamar</b></a>
+      </div>
+      <div class="tabs sm" role="tablist" aria-label="Secciones del evento">
+        <button role="tab" class="tab on" data-dtab="evento" aria-selected="true">Evento</button>
+        <button role="tab" class="tab" data-dtab="detalle" aria-selected="false">Detalle</button>
+        <button role="tab" class="tab" data-dtab="mapa" aria-selected="false">Localización</button>
+        <i class="tab-ink" aria-hidden="true"></i>
+      </div>
+      <div class="dpane" id="p-evento">
+        <div class="fans" id="d-fans"></div>
+        <p class="d-desc" id="d-desc"></p>
+        <dl class="facts" id="d-facts-mini"></dl>
+      </div>
+      <div class="dpane" id="p-detalle" hidden>
+        <dl class="facts" id="d-facts"></dl>
+        <div class="d-tags" id="d-tags"></div>
+        <h4 class="h4" id="videos-h">Videos</h4>
+        <ul class="vids" id="d-videos"></ul>
+      </div>
+      <div class="dpane" id="p-mapa" hidden>
+        <div class="map" id="d-map"></div>
+        <p class="map-addr" id="d-addr"></p>
+        <a class="btn ghost block" id="d-gmaps" target="_blank" rel="noopener"><svg><use href="#i-pin"/></svg>Abrir en Google Maps</a>
+      </div>
+    </div>
+    <div class="d-cta">
+      <div class="cap"><span id="d-cap-txt"></span><i class="bar"><i id="d-cap-bar"></i></i></div>
+      <button class="btn primary" id="a-go">Asistiré</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- COMPARTIR (sin navigator.share) -->
+<dialog id="share-dlg" class="sheet-dlg" aria-labelledby="share-t">
+  <form method="dialog" class="sheet">
+    <button class="icon-btn x" value="cancel" aria-label="Cerrar"><svg><use href="#i-x"/></svg></button>
+    <h3 id="share-t">Compartir evento</h3>
+    <p class="muted" id="share-name"></p>
+    <div class="share-grid">
+      <a id="sh-wa" target="_blank" rel="noopener" class="sh"><span><svg><use href="#i-wa"/></svg></span>WhatsApp</a>
+      <a id="sh-fb" target="_blank" rel="noopener" class="sh"><span><svg><use href="#i-fb"/></svg></span>Facebook</a>
+      <button type="button" id="sh-copy" class="sh"><span><svg><use href="#i-link"/></svg></span>Copiar enlace</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- FORMULARIO EVENTO -->
+<dialog id="form-dlg" class="sheet-dlg wide" aria-labelledby="form-t">
+  <form class="sheet" id="ev-form" novalidate>
+    <button type="button" class="icon-btn x" id="form-close" aria-label="Cerrar"><svg><use href="#i-x"/></svg></button>
+    <h3 id="form-t">Nuevo evento</h3>
+    <p class="muted">Lo revisa el equipo de moderación antes de publicarlo.</p>
+    <div class="form-grid">
+      <label class="field span2"><span>Título</span><input id="f-title" maxlength="80" placeholder="Ej: Noche de cumbia en vivo"></label>
+      <label class="field"><span>Categoría</span><select id="f-cat"></select></label>
+      <label class="field"><span>Ciudad</span><select id="f-city"></select></label>
+      <label class="field"><span>Lugar</span><input id="f-venue" placeholder="Nombre del lugar"></label>
+      <label class="field"><span>Dirección</span><input id="f-address" placeholder="Calle y número"></label>
+      <label class="field"><span>Inicio</span><input id="f-start" type="date"></label>
+      <label class="field"><span>Fin</span><input id="f-end" type="date"></label>
+      <label class="field"><span>Hora</span><input id="f-time" type="time" value="20:00"></label>
+      <label class="field"><span>Precio (0 = gratis)</span><input id="f-price" inputmode="numeric" value="0"></label>
+      <label class="field"><span>Aforo (0 = sin límite)</span><input id="f-cap" inputmode="numeric" value="0"></label>
+      <label class="field"><span>Teléfono</span><input id="f-phone" inputmode="tel" placeholder="+56 9 1234 5678"></label>
+      <label class="field span2"><span>Etiquetas (separadas por coma, máx. 5)</span><input id="f-tags" placeholder="cumbia, en vivo, bailable"></label>
+      <label class="field span2"><span>Video (link, opcional)</span><input id="f-video" placeholder="https://youtube.com/…"></label>
+      <label class="field span2"><span>Descripción</span><textarea id="f-desc" rows="3" placeholder="Qué va a pasar, horarios, qué traer…"></textarea></label>
+      <fieldset class="span2 covers"><legend>Portada</legend><div class="cover-grid" id="f-covers"></div></fieldset>
+    </div>
+    <p id="form-err" class="err" role="alert" hidden></p>
+    <button class="btn primary block" id="f-save">Enviar a revisión</button>
+  </form>
+</dialog>
+
+<!-- RECHAZO -->
+<dialog id="reject-dlg" class="sheet-dlg" aria-labelledby="rej-t">
+  <form class="sheet" id="reject-form" novalidate>
+    <button type="button" class="icon-btn x" id="rej-close" aria-label="Cerrar"><svg><use href="#i-x"/></svg></button>
+    <h3 id="rej-t">Rechazar evento</h3>
+    <p class="muted" id="rej-name"></p>
+    <label class="field"><span>Motivo (lo verá el organizador)</span><textarea id="rej-reason" rows="3" placeholder="Ej: falta la dirección exacta del lugar"></textarea></label>
+    <p id="rej-err" class="err" role="alert" hidden></p>
+    <button class="btn danger block">Rechazar</button>
+  </form>
+</dialog>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

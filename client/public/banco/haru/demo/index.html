@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f2412">
+<title>Haru · demo · ricorp.cl</title>
+<meta name="description" content="Demo de Haru: la app que conecta a quien necesita una mano con quien la ofrece. Ayuda, Crea, Anuncia, Crece.">
+<link rel="icon" href="icon.svg">
+<link rel="preload" href="fonts/montserrat.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="mode-app">
+
+<div class="stage" id="stage">
+  <!-- Relato lateral (solo escritorio) -->
+  <aside class="story" aria-label="Sobre Haru">
+    <img class="story-logo" src="img/haru-logo.webp" alt="Haru" width="300" height="81">
+    <p class="story-lema">Ayuda, Crea, Anuncia, Crece.</p>
+    <h1 class="story-title">Trabajos de todos los días, con las garantías de cualquier trabajo.</h1>
+    <p class="story-text">Haru conecta a quien necesita una mano —acompañar a una cita médica, un trámite, una clase o unas horas en el hogar— con quien la ofrece. Nació en 2021 y lleva años en implementación y actualizaciones; así se ve hoy.</p>
+    <div class="mode-switch" role="tablist" aria-label="Qué quieres ver">
+      <button role="tab" class="ms on" data-mode="app" aria-selected="true">App móvil</button>
+      <button role="tab" class="ms" data-mode="admin" aria-selected="false">Panel admin</button>
+    </div>
+    <ol class="story-tips">
+      <li><span><b>Servicios</b>: contrata o negocia con Isabella.</span></li>
+      <li><span><b>Actividad</b>: inicia el servicio, mira el cronómetro y califica.</span></li>
+      <li><span><b>Crear</b>: publica tu servicio y apruébalo en el <b>Panel admin</b>.</span></li>
+    </ol>
+    <p class="story-fine">Demo con datos inventados: no se cobra ni se contrata nada de verdad.</p>
+    <a class="sign" href="https://ricorp.cl" target="_blank" rel="noopener"><span>desarrollada por</span><img src="/ricorp-logo.svg" alt="ricorp.cl" width="78" height="18"></a>
+  </aside>
+
+  <!-- Teléfono -->
+  <div class="device" id="device">
+    <div class="device-screen">
+      <div class="statusbar" aria-hidden="true"><span id="sb-time">9:41</span><span class="sb-icons"><svg viewBox="0 0 18 12" width="17" height="11"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 26 12" width="24" height="11"><rect x=".5" y=".5" width="22" height="11" rx="3" fill="none" stroke="currentColor"/><rect x="2" y="2" width="17" height="8" rx="1.6"/><rect x="23.5" y="4" width="2" height="4" rx="1"/></svg></span></div>
+      <div id="app" class="app"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Panel de administración -->
+<section id="admin" class="admin" hidden aria-label="Panel de administración"></section>
+
+<script src="domain.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+<script src="admin.js"></script>
+</body>
+</html>

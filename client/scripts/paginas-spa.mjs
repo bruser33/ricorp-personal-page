@@ -9,9 +9,9 @@ import { resolve } from 'node:path';
 
 const DIST = resolve(import.meta.dirname, '../dist');
 const INDEX = resolve(DIST, 'index.html');
-for (const ruta of ['contacto', 'trayectoria', 'lab', 'banco', 'banco/ingresar', 'banco/admin', 'banco/hambai-pos', 'banco/styluxe']) {
+for (const ruta of ['contacto', 'trayectoria', 'lab', 'banco', 'banco/ingresar', 'banco/admin', 'banco/hambai-pos', 'banco/styluxe', 'banco/haru', 'banco/smartcorp', 'banco/eventus-24', 'banco/vendifood', 'banco/trackeo-vehicular', 'banco/mrci-analisis-contable']) {
   mkdirSync(resolve(DIST, ruta), { recursive: true });
   copyFileSync(INDEX, resolve(DIST, ruta, 'index.html'));
 }
 copyFileSync(INDEX, resolve(DIST, '404.html'));
-console.log('[paginas-spa] dist/contacto/, dist/trayectoria/, dist/lab/, dist/banco/ (+ingresar, admin, hambai-pos, styluxe) y dist/404.html');
+console.log('[paginas-spa] dist/contacto/, dist/trayectoria/, dist/lab/, dist/banco/ (+ingresar, admin, hambai-pos, styluxe, haru, smartcorp, eventus-24, vendifood, trackeo-vehicular, mrci-analisis-contable) y dist/404.html');
