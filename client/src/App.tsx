@@ -6,10 +6,10 @@ import { Projects } from './components/Projects';
 import { News } from './components/News';
 import { Contact } from './components/Contact';
 import { Lab } from './components/Lab';
-import { BancoSlider } from './components/BancoSlider';
 import { Banco } from './components/Banco';
 import { BancoIngresar } from './components/BancoIngresar';
 import { BancoAdmin } from './components/BancoAdmin';
+import { BancoPost } from './components/BancoPost';
 import { useReveal } from './hooks/useReveal';
 import { introTotalMs } from './intro';
 import { glideToSection, isGliding, prefersReducedMotion } from './lib/glideTo';
@@ -97,6 +97,7 @@ function useBlobMorph(enabled: boolean, pagina: string) {
       /* Banco (SPEC-75): glow detrás del título, igual que Lab. */
       { id: 'banco', scale: 1.4, anchor: '.bk-hero__title', opacity: 1 },
       { id: 'banco-ingresar', scale: 1.5, anchor: '.bk-auth__card', opacity: 1 },
+      { id: 'banco-post', scale: 1.4, anchor: '.bk-article__title', opacity: 1 },
     ];
     const grain = document.querySelector<HTMLElement>('.blob-grain');
     const header = () =>
@@ -265,7 +266,7 @@ function useDirectionalSnap(enabled: boolean) {
     const points = () => {
       const pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
       const max = document.documentElement.scrollHeight - window.innerHeight;
-      return ['home', 'about', 'banco-slider', 'contact']
+      return ['home', 'about', 'contact']
         .map((id) => document.getElementById(id))
         .filter((el): el is HTMLElement => !!el)
         .map((el) => Math.min(max, Math.max(0, el.offsetTop - pad)));
@@ -358,8 +359,6 @@ export default function App() {
             <>
               <Hero startAnim={siteReady} />
               <Projects />
-              {/* SPEC-75: slider «Banco de proyectos» con el CTA de suscripción. */}
-              <BancoSlider />
             </>
           )}
           {/* Contacto y Trayectoria se montan recién cuando terminó el splash:
@@ -371,6 +370,7 @@ export default function App() {
           {pagina === 'banco' && siteReady && <Banco />}
           {pagina === 'bancoIngresar' && siteReady && <BancoIngresar />}
           {pagina === 'bancoAdmin' && siteReady && <BancoAdmin />}
+          {pagina === 'bancoPost' && siteReady && <BancoPost />}
         </main>
       </div>
     </>
