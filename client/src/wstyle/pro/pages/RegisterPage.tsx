@@ -1,11 +1,11 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, auth } from '../../agenda/api';
 import AuthPanel from '../../agenda/components/AuthPanel';
 import { Field, Notice, PasswordField, Spinner, Unavailable } from '../../agenda/components/ui';
 import { clMobile, fieldMessage, isEmail, weakPassword } from '../../agenda/util';
 import { pro, type HomeService, type ProMe, type Rule } from '../api';
 import { AvailabilityEditor, HomeServiceEditor, PhotosEditor, ServicesEditor } from '../components/Editors';
-import { HOME_ERRORS } from '../util';
+import { HOME_ERRORS, homeServiceBody } from '../util';
 import { PRIVACY_URL, TERMS_URL } from '../../links';
 import ProShell from '../components/ProShell';
 import type { ProCtx } from '../ctx';
@@ -301,7 +301,9 @@ export default function RegisterPage({ ctx }: { ctx: ProCtx }) {
 
 /* ─── Onboarding 1/3 → 3/3 */
 function Onboarding({ me, setMe, notice }: { me: ProMe; setMe: (m: ProMe) => void; notice: string | null }) {
-  const [step, setStep] = useState(1);
+  // Retoma donde quedó: cada paso se guarda en el server (servicios con PUT /services), así que con servicios ya
+  // elegidos vuelve al 3/3; con fotos, al 2/3.
+  const [step, setStep] = useState(() => (me.services.some((s) => s.selected) ? 3 : me.professional.photos.length ? 2 : 1));
   const [services, setServices] = useState(() => me.services.filter((s) => s.selected).map((s) => s.id));
   const [rules, setRules] = useState<Rule[]>(() =>
     me.rules.length ? me.rules : me.business.hours.filter((h) => h.weekday <= 5 && h.opens && h.closes).map((h) => ({ weekday: h.weekday, start: h.opens!, end: h.closes! })),
@@ -312,6 +314,9 @@ function Onboarding({ me, setMe, notice }: { me: ProMe; setMe: (m: ProMe) => voi
   const [adjust, setAdjust] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const first = me.professional.displayName.split(' ')[0];
+  const errorRef = useRef<HTMLDivElement>(null);
+  // El error del paso 3 queda junto al botón; se trae a la vista para que no parezca que "no pasó nada".
+  useEffect(() => { if (error && step === 3) errorRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); }, [error, step]);
 
   const go = (n: number) => { setError(null); setStep(n); requestAnimationFrame(() => document.querySelector<HTMLElement>('.pro-register h1')?.focus()); };
 
@@ -339,10 +344,11 @@ function Onboarding({ me, setMe, notice }: { me: ProMe; setMe: (m: ProMe) => voi
       setRules(av.rules);
       setAdjust(av.adjustments);
       try {
-        await pro.setHomeService(home);
+        await pro.setHomeService(homeServiceBody(home));
       } catch (e) {
         if (e instanceof ApiError && Object.keys(e.fields).length) {
           setHomeErrors(Object.fromEntries(Object.keys(e.fields).map((k) => [k, HOME_ERRORS[k]])));
+          setError('Revisa los datos del domicilio.');
           return;
         }
         throw e;
@@ -389,15 +395,15 @@ function Onboarding({ me, setMe, notice }: { me: ProMe; setMe: (m: ProMe) => voi
         <section data-step="3">
           <h1 className="ag-h1 pro-h1--long" tabIndex={-1}>¿Cuándo trabajas?</h1>
           <div className="ag-card">
-            {error && <Notice tone="error">{error}</Notice>}
             {adjust.map((a) => <Notice key={a}>{a}</Notice>)}
             <AvailabilityEditor value={rules} onChange={(r) => { setRules(r); setError(null); }} hours={me.business.hours} />
             <h2 className="ag-h3">¿Haces domicilio?</h2>
             <HomeServiceEditor value={home} onChange={(h) => { setHome(h); setHomeErrors({}); }} errors={homeErrors} />
             <Notice>Al enviarlo, tu perfil queda en revisión. Te avisaremos por correo cuando WS Style lo apruebe.</Notice>
+            {error && <div ref={errorRef}><Notice tone="error">{error}</Notice></div>}
             <div className="ag-actions">
-              <button type="button" className="btn btn--ghost" onClick={() => go(2)}>Atrás</button>
-              <button type="button" className="btn btn--primary" disabled={busy} onClick={sendToReview}>Enviar a revisión</button>
+              <button type="button" className="btn btn--ghost" disabled={busy} onClick={() => go(2)}>Atrás</button>
+              <button type="button" className="btn btn--primary" disabled={busy} aria-busy={busy || undefined} onClick={sendToReview}>{busy ? 'Enviando…' : 'Enviar a revisión'}</button>
             </div>
           </div>
         </section>

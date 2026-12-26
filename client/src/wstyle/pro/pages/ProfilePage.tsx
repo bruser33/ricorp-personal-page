@@ -5,7 +5,7 @@ import { clMobile, fieldMessage, localDate, localTime, longDay } from '../../age
 import { pro, type HomeService, type ProAppointment, type Rule } from '../api';
 import ApptSheet from '../components/ApptSheet';
 import { AvailabilityEditor, HomeServiceEditor, PhotosEditor, ServicesEditor } from '../components/Editors';
-import { HOME_ERRORS } from '../util';
+import { HOME_ERRORS, homeServiceBody } from '../util';
 import ProShell from '../components/ProShell';
 import StylesManager from '../../agenda/components/StylesManager';
 import type { ProCtx } from '../ctx';
@@ -80,7 +80,7 @@ export default function ProfilePage({ ctx }: { ctx: ProCtx }) {
   async function saveHome() {
     setHomeErr({});
     try {
-      const r = await pro.setHomeService(home);
+      const r = await pro.setHomeService(homeServiceBody(home));
       setMe({ ...me!, professional: { ...me!.professional, homeService: r.homeService } });
       say('home', { tone: 'ok', text: r.homeService.enabled ? 'Guardado.' : 'Domicilio desactivado. Tus citas a domicilio ya confirmadas se mantienen.' });
     } catch (err) {

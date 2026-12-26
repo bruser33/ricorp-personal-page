@@ -85,6 +85,9 @@ export interface Range { opens: string; closes: string }
 export interface WeekDay { weekday: number; ranges: Range[] }
 export interface Closure { id: string; date: string; reason: string; groupId: string | null }
 export interface Schedule { timezone: string; week: WeekDay[]; closures: Closure[] }
+// Horario de los barberos (página Horario): reglas semanales y ausencias futuras de cada aprobado.
+export interface BarberRule { weekday: number; start: string; end: string }
+export interface BarberSchedule { id: string; name: string; photo: string | null; rules: BarberRule[]; timeOffs: TimeOff[] }
 export interface SiteHoursRow { days: string; dayCodes: string; opens: string | null; closes: string | null }
 export interface ExportContent { categories?: ExportCategory[]; services: ExportService[]; hours: SiteHoursRow[] }
 
@@ -225,6 +228,7 @@ export const admin = {
   exportContent: () => api<ExportContent>('/api/admin/export'),
 
   schedule: () => api<Schedule>('/api/admin/schedule'),
+  barberSchedules: () => api<{ timezone: string; barbers: BarberSchedule[] }>('/api/admin/barbers/schedules'),
   setHours: (week: WeekDay[]) => send<Schedule>('/api/admin/schedule/hours', 'PUT', { week }),
   addClosure: (body: { fromDate: string; toDate: string; reason: string }) => send<Schedule>('/api/admin/schedule/closures', 'POST', body),
   removeClosure: (cid: string) => api<Schedule>(`/api/admin/schedule/closures/${id(cid)}`, { method: 'DELETE' }),
@@ -252,7 +256,7 @@ export const admin = {
   whatsapp: () => api<WaConfig>('/api/admin/whatsapp'),
   saveWhatsapp: (body: { confirmEnabled?: boolean; reminder?: ReminderOption }) => send<WaConfig>('/api/admin/whatsapp', 'PUT', body),
   // SPEC-52: reseñas (filtros: visibles/ocultas, estrellas, búsqueda por cliente o texto), ocultar y mostrar.
-  reviews: (q: { status?: string; rating?: string; q?: string; page?: number }) => api<AdminReviewList>(`/api/admin/reviews?${qs({ status: q.status ?? '', rating: q.rating ?? '', q: q.q ?? '', page: String(q.page ?? 1) })}`),
+  reviews: (q: { status?: string; rating?: string; q?: string; page?: number; limit?: number }) => api<AdminReviewList>(`/api/admin/reviews?${qs({ status: q.status ?? '', rating: q.rating ?? '', q: q.q ?? '', page: String(q.page ?? 1), limit: q.limit ? String(q.limit) : '' })}`),
   hideReview: (rid: string, reason = '') => send<{ ok: boolean; status: string }>(`/api/admin/reviews/${id(rid)}/hide`, 'POST', { reason }),
   showReview: (rid: string) => send<{ ok: boolean; status: string }>(`/api/admin/reviews/${id(rid)}/show`, 'POST'),
   audit: (page = 1, action = '') => api<{ page: number; pages: number; total: number; items: AuditItem[] }>(`/api/admin/audit?${qs({ page: String(page), action })}`),

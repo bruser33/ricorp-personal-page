@@ -2,23 +2,82 @@ import { useState, type FormEvent } from 'react';
 import { ApiError } from '../../agenda/api';
 import { Notice, StatusPill } from '../../agenda/components/ui';
 import { longDay } from '../../agenda/util';
-import { admin, type AdminAppointment, type Closure, type Schedule, type WeekDay } from '../api';
+import { admin, type AdminAppointment, type BarberSchedule, type Closure, type Schedule, type WeekDay } from '../api';
 import ApptSheet from '../components/ApptSheet';
-import { Loaded } from '../components/common';
+import { Avatar, Loaded } from '../components/common';
 import { useLoad, useToday } from '../hooks';
 import { WEEKDAY_NAMES, weekProblems } from '../util';
+import { outsideShop, rangesLabel, timeOffLabel } from './barberHours';
 
 // Horario y cierres (RN-05): horario semanal (cerrado o uno o más rangos por día) y cierres puntuales con motivo.
 // Reducir el horario o cerrar días con citas activas → el server responde 409 con la lista y acá se resuelven.
+// Debajo, el horario de cada barbero (solo lectura; se edita en su ficha de Barberos).
 export default function SchedulePage() {
   const sched = useLoad(() => admin.schedule(), 'schedule');
+  const team = useLoad(() => admin.barberSchedules(), 'barber-schedules');
   return (
     <>
       <h1 className="ag-h1">Horario</h1>
-      <Loaded state={sched} label="Cargando el horario…">
-        {(s) => <ScheduleEditor schedule={s} onSaved={(n) => sched.setData(n)} />}
-      </Loaded>
+      <p className="adm-lead">Hay dos horarios: el del local y el de cada barbero. Un cliente solo puede reservar con un barbero cuando el local está abierto y el barbero atiende.</p>
+      <section className="adm-section" aria-labelledby="adm-shop">
+        <h2 className="ag-h2" id="adm-shop">Horario del local</h2>
+        <p className="ag-muted">Cuándo abre WS Style y qué días cierra. Vale para todos los barberos.</p>
+        <Loaded state={sched} label="Cargando el horario…">
+          {(s) => <ScheduleEditor schedule={s} onSaved={(n) => sched.setData(n)} />}
+        </Loaded>
+      </section>
+      <section className="adm-section" aria-labelledby="adm-team">
+        <h2 className="ag-h2" id="adm-team">Horario de los barberos</h2>
+        <p className="ag-muted">Los días y horas que atiende cada barbero, y sus ausencias. Para cambiarlo, toca «Editar» y se abre su ficha.</p>
+        <Loaded state={team} label="Cargando el horario de los barberos…">
+          {(t) => <BarberHours barbers={t.barbers} shop={sched.data?.week ?? null} />}
+        </Loaded>
+      </section>
     </>
+  );
+}
+
+// Solo lectura: la edición vive en la ficha del barbero (/wstyle/admin/barberos/?ficha=<id>).
+function BarberHours({ barbers, shop }: { barbers: BarberSchedule[]; shop: WeekDay[] | null }) {
+  if (!barbers.length) return <p className="ag-muted">Todavía no hay barberos aprobados.</p>;
+  return (
+    <ul className="adm-bsched" data-list="barber-schedules">
+      {barbers.map((b) => (
+        <li key={b.id} className="adm-bsched__card" data-barber={b.id}>
+          <div className="adm-bsched__head">
+            <Avatar name={b.name} url={b.photo} />
+            <strong className="adm-bsched__name">{b.name}</strong>
+            <a className="btn btn--ghost adm-bsched__edit" href={`/wstyle/admin/barberos/?ficha=${encodeURIComponent(b.id)}`} aria-label={`Editar el horario de ${b.name}`}>Editar</a>
+          </div>
+          {b.rules.length === 0 ? (
+            <p className="adm-bsched__warn">Todavía no marcó sus horas: no aparece en la reserva.</p>
+          ) : (
+            <dl className="adm-bsched__week">
+              {[1, 2, 3, 4, 5, 6, 7].map((wd) => {
+                const day = b.rules.filter((r) => r.weekday === wd);
+                const shopDay = shop?.find((d) => d.weekday === wd)?.ranges ?? null;
+                const warn = day.length > 0 && shopDay !== null && outsideShop(day, shopDay);
+                return (
+                  <div key={wd} className={`adm-bsched__day${day.length ? '' : ' is-off'}`} data-weekday={wd}>
+                    <dt>{WEEKDAY_NAMES[wd]}</dt>
+                    <dd>
+                      {day.length ? rangesLabel(day) : 'No atiende'}
+                      {warn && <span className="adm-bsched__warn">{shopDay.length ? 'fuera del horario del local' : 'el local está cerrado ese día'}</span>}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          )}
+          <p className="adm-bsched__sub">Próximas ausencias</p>
+          {b.timeOffs.length === 0 ? <p className="ag-muted adm-bsched__none">Sin ausencias.</p> : (
+            <ul className="adm-bsched__offs">
+              {b.timeOffs.map((o) => <li key={o.id}>{timeOffLabel(o)}{o.reason ? ` · ${o.reason}` : ''}</li>)}
+            </ul>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -54,7 +113,7 @@ function ScheduleEditor({ schedule, onSaved }: { schedule: Schedule; onSaved: (s
   return (
     <>
       <section className="adm-section" aria-labelledby="adm-week">
-        <h2 className="ag-h3" id="adm-week">Horario semanal del local</h2>
+        <h3 className="ag-h3" id="adm-week">Horario semanal</h3>
         <ul className="adm-week">
           {week.map((d) => {
             const closed = d.ranges.length === 0;
@@ -162,7 +221,7 @@ function Closures({ closures, onChanged, onOpen }: { closures: Closure[]; onChan
 
   return (
     <section className="adm-section" aria-labelledby="adm-closures">
-      <h2 className="ag-h3" id="adm-closures">Cierres (feriados, mantención)</h2>
+      <h3 className="ag-h3" id="adm-closures">Cierres (feriados, mantención)</h3>
       <form className="adm-form adm-closure-form" onSubmit={add} noValidate>
         <div className="adm-form__grid">
           <div className="ag-field"><label htmlFor="c-from">Desde</label><input id="c-from" type="date" min={today} value={fromDate} onChange={(e) => { setFrom(e.target.value); if (toDate < e.target.value) setTo(e.target.value); }} /></div>

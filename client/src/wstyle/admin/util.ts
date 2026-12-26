@@ -15,7 +15,8 @@ export const SECTIONS: { key: AdminSection; label: string; path: string; hidden?
   { key: 'gift-cards', label: 'Gift cards', path: '/wstyle/admin/gift-cards/' },
   { key: 'carta', label: 'Carta', path: '/wstyle/admin/carta/' },
   // SPEC-59: catálogo de fotos de estilos que el cliente ve al reservar.
-  { key: 'estilos', label: 'Estilos', path: '/wstyle/admin/estilos/' },
+  // Oculta del menú por ahora (06-12-2026: el dueño pidió sacarla mientras se rehace). La ruta sigue existiendo.
+  { key: 'estilos', label: 'Estilos', path: '/wstyle/admin/estilos/', hidden: true },
   // SPEC-52: reseñas de clientes (ocultar / mostrar).
   { key: 'resenas', label: 'Reseñas', path: '/wstyle/admin/resenas/' },
   { key: 'horario', label: 'Horario', path: '/wstyle/admin/horario/' },
@@ -24,7 +25,8 @@ export const SECTIONS: { key: AdminSection; label: string; path: string; hidden?
   { key: 'puntos', label: 'Puntos', path: '/wstyle/admin/puntos/' },
   // SPEC-58: kit para compartir el link de reservas (QR, cartel, placa de Instagram y textos).
   { key: 'difusion', label: 'Difusión', path: '/wstyle/admin/difusion/' },
-  { key: 'configuracion', label: 'Configuración', path: '/wstyle/admin/configuracion/' },
+  // Oculta del menú (06-12-2026, pedido del dueño). La ruta sigue existiendo para ajustes puntuales.
+  { key: 'configuracion', label: 'Configuración', path: '/wstyle/admin/configuracion/', hidden: true },
   { key: 'auditoria', label: 'Auditoría', path: '/wstyle/admin/auditoria/' },
   // Todos los avisos ("Ver más" desde Inicio). No va en el menú: se llega desde Inicio.
   { key: 'avisos', label: 'Avisos', path: '/wstyle/admin/avisos/', hidden: true },

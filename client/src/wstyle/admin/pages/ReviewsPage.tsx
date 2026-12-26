@@ -1,34 +1,57 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { ApiError } from '../../agenda/api';
 import { Notice } from '../../agenda/components/ui';
 import { dayMonthTime } from '../../agenda/util';
 import { reviewDate, starsLabel, starsText } from '../../reviews';
-import { admin, type AdminReview } from '../api';
+import { admin, type AdminReview, type AdminReviewList } from '../api';
 import { Loaded, Pill } from '../components/common';
 import { useLoad } from '../hooks';
+import { matchesReview, type ReviewFilters } from './reviewFilter';
 
-const TABS: [string, string][] = [['', 'Todas'], ['visible', 'Visibles'], ['hidden', 'Ocultas']];
+const TABS: [ReviewFilters['status'], string][] = [['', 'Todas'], ['visible', 'Visibles'], ['hidden', 'Ocultas']];
 const RATINGS: [string, string][] = [['', 'Todas las estrellas'], ['5', '5 estrellas'], ['4', '4 estrellas'], ['3', '3 estrellas'], ['2', '2 estrellas'], ['1', '1 estrella']];
+// Se piden todas de una vez (tope del servidor); la paginación de 20 es solo visual.
+const REVIEWS_FETCH_LIMIT = 500;
+const PAGE_SIZE = 20;
 
 // Reseñas (SPEC-52 RN-09): se publican solas; acá el super admin las revisa y oculta las inapropiadas (motivo opcional,
 // solo interno) o las vuelve a mostrar. Cada acción queda en la auditoría. No hay borrado definitivo.
+// La lista se pide UNA vez sin filtros; pestañas, estrellas, búsqueda, conteos y páginas se resuelven en el navegador
+// (la API en Render free tarda). Tras ocultar/mostrar se actualiza la fila al tiro y se recarga en segundo plano.
 export default function ReviewsPage() {
   const params = new URLSearchParams(location.search);
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState<ReviewFilters['status']>('');
   const [rating, setRating] = useState('');
   const [q, setQ] = useState('');
-  const [query, setQuery] = useState('');
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState<number | null>(null);
   const [hiding, setHiding] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const focus = params.get('id');
-  const list = useLoad(() => admin.reviews({ status, rating, q: query, page }), `${status}|${rating}|${query}|${page}`);
+  const list = useLoad(() => admin.reviews({ limit: REVIEWS_FETCH_LIMIT }), 'all');
+  const all = list.data?.items;
+  // Si el servidor tiene más que el tope, los conteos locales no alcanzan: se usan los del servidor.
+  const complete = !!list.data && list.data.total <= list.data.items.length;
 
-  useEffect(() => {
-    const t = setTimeout(() => { setQuery(q.trim()); setPage(1); }, 300);
-    return () => clearTimeout(t);
-  }, [q]);
+  const counts = useMemo(() => {
+    if (!list.data) return { visible: 0, hidden: 0 };
+    if (!complete) return list.data.counts;
+    const c = { visible: 0, hidden: 0 };
+    for (const r of list.data.items) c[r.status] += 1;
+    return c;
+  }, [list.data, complete]);
+  const filtered = useMemo(() => (all ?? []).filter((r) => matchesReview(r, { status, rating, q })), [all, status, rating, q]);
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  // Sin página elegida y con ?id= (link del correo), se abre en la página donde está esa reseña.
+  const focusIdx = focus ? filtered.findIndex((r) => r.id === focus) : -1;
+  const current = Math.min(pages, page ?? (focusIdx >= 0 ? Math.floor(focusIdx / PAGE_SIZE) + 1 : 1));
+  const shown = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const refreshing = list.loading && !!list.data;
+  const filtering = !!(q.trim() || rating || status);
+
+  function patch(id: string, change: (r: AdminReview) => AdminReview) {
+    list.setData((d: AdminReviewList | null) => (d ? { ...d, items: d.items.map((r) => (r.id === id ? change(r) : r)) } : d));
+  }
 
   async function act(r: AdminReview, action: 'hide' | 'show', reason = '') {
     setBusy(r.id);
@@ -37,8 +60,11 @@ export default function ReviewsPage() {
       if (action === 'hide') await admin.hideReview(r.id, reason);
       else await admin.showReview(r.id);
       setHiding(null);
+      patch(r.id, (x) => (action === 'hide'
+        ? { ...x, status: 'hidden', hidden: { at: new Date().toISOString(), by: 'admin', reason } }
+        : { ...x, status: 'visible', hidden: null }));
       setMsg({ tone: 'ok', text: action === 'hide' ? `Ocultaste la reseña de ${r.author}: ya no se ve en el inicio.` : `La reseña de ${r.author} vuelve a verse en el inicio.` });
-      await list.reload();
+      void list.reload();
     } catch (e) {
       setMsg({ tone: 'error', text: e instanceof ApiError ? e.message : 'No se pudo guardar. Inténtalo de nuevo.' });
     } finally {
@@ -54,7 +80,7 @@ export default function ReviewsPage() {
         <div className="adm-tabs" role="tablist" aria-label="Estado">
           {TABS.map(([k, l]) => (
             <button key={k || 'all'} type="button" role="tab" aria-selected={status === k} className={`ag-chip${status === k ? ' is-selected' : ''}`} onClick={() => { setStatus(k); setPage(1); }}>
-              {l}{k && list.data ? ` (${list.data.counts[k as 'visible' | 'hidden']})` : ''}
+              {l}{k && list.data ? ` (${counts[k]})` : ''}
             </button>
           ))}
         </div>
@@ -66,17 +92,19 @@ export default function ReviewsPage() {
         </div>
         <div className="ag-field adm-search">
           <label htmlFor="adm-rv-q" className="ag-sr">Buscar reseña</label>
-          <input id="adm-rv-q" type="search" placeholder="Buscar por cliente o texto" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input id="adm-rv-q" type="search" placeholder="Buscar por cliente o texto" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
         </div>
       </div>
+      {refreshing && <p className="ag-muted" role="status" aria-live="polite">Actualizando…</p>}
+      {list.data && !complete && <p className="ag-muted">Se muestran las {list.data.items.length} reseñas más recientes de {list.data.total}.</p>}
       {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
       <Loaded state={list} label="Cargando reseñas…">
-        {(d) => d.items.length === 0 ? (
-          <div className="pro-empty"><p>{query || rating || status ? 'No hay reseñas con esos filtros.' : 'Aún no hay reseñas. Llegan cuando un cliente atendido la deja desde su cuenta.'}</p></div>
+        {() => shown.length === 0 ? (
+          <div className="pro-empty"><p>{filtering ? 'No hay reseñas con esos filtros.' : 'Aún no hay reseñas. Llegan cuando un cliente atendido la deja desde su cuenta.'}</p></div>
         ) : (
           <>
             <ul className="adm-reviews" data-list="reviews">
-              {d.items.map((r) => (
+              {shown.map((r) => (
                 <li key={r.id} className={`adm-review${r.status === 'hidden' ? ' is-hidden' : ''}${focus === r.id ? ' is-focus' : ''}`} data-review={r.id}>
                   <div className="adm-review__head">
                     <span className="adm-review__stars" aria-label={starsLabel(r.rating)}><span aria-hidden="true">{starsText(r.rating)}</span></span>
@@ -102,11 +130,11 @@ export default function ReviewsPage() {
                 </li>
               ))}
             </ul>
-            {d.pages > 1 && (
+            {pages > 1 && (
               <nav className="adm-pager" aria-label="Páginas">
-                <button type="button" className="btn btn--ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>Anterior</button>
-                <span>Página {d.page} de {d.pages}</span>
-                <button type="button" className="btn btn--ghost" disabled={page >= d.pages} onClick={() => setPage(page + 1)}>Siguiente</button>
+                <button type="button" className="btn btn--ghost" disabled={current <= 1} onClick={() => setPage(current - 1)}>Anterior</button>
+                <span>Página {current} de {pages}</span>
+                <button type="button" className="btn btn--ghost" disabled={current >= pages} onClick={() => setPage(current + 1)}>Siguiente</button>
               </nav>
             )}
           </>

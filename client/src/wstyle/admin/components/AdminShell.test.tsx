@@ -16,9 +16,11 @@ describe('AdminShell · menú de secciones', () => {
     const nav = screen.getByRole('navigation', { name: 'Secciones del panel' });
     const links = within(nav).getAllByRole('link');
     const visible = SECTIONS.filter((s) => !s.hidden);
-    expect(visible).toHaveLength(16);
+    expect(visible).toHaveLength(14);
     expect(links.map((a) => a.getAttribute('href'))).toEqual(visible.map((s) => s.path));
     expect(within(nav).queryByRole('link', { name: 'Avisos' })).toBeNull();
+    expect(within(nav).queryByRole('link', { name: 'Estilos' })).toBeNull();
+    expect(within(nav).queryByRole('link', { name: 'Configuración' })).toBeNull();
     expect(within(nav).getByRole('link', { name: 'Horario' }).getAttribute('aria-current')).toBe('page');
   });
 

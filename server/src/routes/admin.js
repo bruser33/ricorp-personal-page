@@ -43,6 +43,8 @@ export function createAdminRouter({ admin, logger, giftCards = null, styles = nu
 
   /* Barberos */
   r.get('/barbers', h(async (req, res) => res.json(await admin.listBarbers(u(req), { status: String(req.query.status || ''), q: String(req.query.q || '') }))));
+  /* Antes de /barbers/:id para que "schedules" no se lea como id. */
+  r.get('/barbers/schedules', h(async (req, res) => res.json(await admin.barberSchedules(u(req)))));
   r.get('/barbers/:id', h(async (req, res) => res.json(await admin.barberDetail(u(req), req.params.id))));
   for (const action of ['approve', 'reject', 'suspend', 'reactivate', 'reopen']) {
     r.post(`/barbers/:id/${action}`, h(async (req, res) => res.json(await admin.decide(u(req), req.params.id, action, req.body || {}))));
