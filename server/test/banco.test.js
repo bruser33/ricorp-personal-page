@@ -3,7 +3,7 @@
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { BancoPost, BancoSubscription, User } from '../src/models/index.js';
-import { seedBancoPosts } from '../src/seed/bancoPosts.js';
+import { BANCO_SEED, seedBancoPosts } from '../src/seed/bancoPosts.js';
 import { excerptOf, readingMinutes, youtubeId } from '../src/domain/bancoPosts.js';
 import { safeReturnTo } from '../src/routes/auth.js';
 import { isGithubUsername } from '../src/lib/github.js';
@@ -13,6 +13,7 @@ import { BANCO_ENV, BANCO_MP_TOKEN, GITHUB_TOKEN, fakeGithub, fakeMpSubscription
 const REPO = 'bruser33/hambai-pos';
 
 describe('banco de proyectos', () => {
+  const ORDEN_SEED = ['hambai-pos', 'styluxe', 'haru', 'smartcorp', 'eventus-24', 'vendifood', 'trackeo-vehicular', 'mrci-analisis-contable'];
   let ctx;
   let mp;
   let gh;
@@ -306,7 +307,8 @@ describe('banco de proyectos', () => {
       await BancoPost.create({ slug: 'borrador', title: 'Borrador', body: 'x', published: false });
       const r = await api(ctx.base, 'GET', '/api/banco/posts');
       assert.equal(r.status, 200);
-      assert.deepEqual(r.json.posts.map((p) => p.slug), ['hambai-pos']);
+      assert.deepEqual(r.json.posts.map((p) => p.slug), ORDEN_SEED);
+      assert.deepEqual(BANCO_SEED().map((p) => p.slug), ORDEN_SEED, 'el seed está en el orden de `order`');
       const p = r.json.posts[0];
       assert.equal(p.author.name, 'Pedro Rico');
       assert.match(p.excerpt, /^Este proyecto nació en 2016 como una app móvil hecha con Ionic y PHP/);
@@ -446,14 +448,14 @@ describe('banco de proyectos', () => {
       const id = c.json.post._id || c.json.post.id;
       assert.equal((await api(ctx.base, 'GET', '/api/banco/posts/medical-courrier')).status, 404, 'no publicado → no es público');
       const list = await api(ctx.base, 'GET', '/api/banco/admin/posts', { cookie: admin });
-      assert.equal(list.json.posts.length, 2);
+      assert.equal(list.json.posts.length, BANCO_SEED().length + 1);
       assert.equal(list.json.posts[0].slug, 'medical-courrier', 'ordenado por `order`');
       assert.equal(list.json.posts[0].fullVideoUrl, 'https://youtu.be/ZzZzZz12345', 'el admin sí ve el video completo');
-      const u = await api(ctx.base, 'PUT', `/api/banco/admin/posts/${id}`, { cookie: admin, body: { published: true, order: 5 } });
+      const u = await api(ctx.base, 'PUT', `/api/banco/admin/posts/${id}`, { cookie: admin, body: { published: true, order: 99 } });
       assert.equal(u.status, 200);
       const pub = await api(ctx.base, 'GET', '/api/banco/posts');
-      assert.deepEqual(pub.json.posts.map((p) => p.slug), ['hambai-pos', 'medical-courrier']);
-      assert.ok(pub.json.posts[1].publishedAt);
+      assert.deepEqual(pub.json.posts.map((p) => p.slug), [...ORDEN_SEED, 'medical-courrier']);
+      assert.ok(pub.json.posts.at(-1).publishedAt);
       const prev = await api(ctx.base, 'POST', '/api/banco/admin/preview', { cookie: admin, body: { body: '## Hola\n\n**negrita**' } });
       assert.match(prev.json.html, /<h2[^>]*>Hola<\/h2>/);
       assert.match(prev.json.html, /<strong>negrita<\/strong>/);

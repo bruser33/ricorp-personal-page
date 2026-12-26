@@ -86,17 +86,21 @@ export function BancoPost() {
         )}
 
         {(p.reelUrl || p.demoUrl) && (
-          <aside className="bk-showcase" aria-label={esp ? 'Reel y demo' : 'Reel and demo'}>
+          <aside className={p.reelUrl ? 'bk-showcase' : 'bk-showcase bk-showcase--solo'} aria-label={esp ? 'Reel y demo' : 'Reel and demo'}>
             {p.reelUrl && (
               <video className="bk-reel" src={p.reelUrl} poster={p.reelPoster ?? undefined} controls playsInline preload="none" aria-label={esp ? `Reel de ${p.title}` : `${p.title} reel`} />
             )}
             <div className="bk-showcase__copy">
               <p className="bk-kicker">{esp ? 'Míralo funcionando' : 'See it working'}</p>
-              <h2 className="bk-showcase__title">{esp ? 'Reel y demo en vivo' : 'Reel and live demo'}</h2>
+              {/* Texto genérico: sirve para cualquier proyecto del banco, tenga reel o no. */}
+              <h2 className="bk-showcase__title">
+                {p.reelUrl ? (esp ? 'Reel y demo en vivo' : 'Reel and live demo') : esp ? 'Demo en vivo' : 'Live demo'}
+              </h2>
               <p className="bk-muted">
+                {p.reelUrl && (esp ? 'El reel muestra el flujo en menos de un minuto. ' : 'The reel shows the flow in under a minute. ')}
                 {esp
-                  ? 'El reel muestra el flujo en menos de un minuto. La demo corre en tu navegador con datos de ejemplo: puedes vender, cobrar y ver el comprobante.'
-                  : 'The reel shows the flow in under a minute. The demo runs in your browser with sample data: sell, charge and see the receipt.'}
+                  ? 'La demo corre en tu navegador con datos de ejemplo, sin crear cuenta: pruébala con cada rol.'
+                  : 'The demo runs in your browser with sample data, no sign-up needed: try it with every role.'}
               </p>
               {p.personas.length > 0 && (
                 <ul className="bk-personas">

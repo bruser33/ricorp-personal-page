@@ -172,7 +172,7 @@
       <div class="row"><span>Neto</span><span>${clp(s.net)}</span></div><div class="row"><span>IVA 19 %</span><span>${clp(s.iva)}</span></div>
       <div class="row big"><span>TOTAL</span><span>${clp(s.total)}</span></div>
       <div class="row"><span>${esc(s.pay)}</span><span>${clp(s.got)}</span></div>${s.pay === 'Efectivo' ? `<div class="row"><span>Vuelto</span><span>${clp(s.change)}</span></div>` : ''}<hr>
-      <div class="c">Comprobante de demostración:<br>no válido como documento tributario</div><hr><div class="c rc"><img src="../../ricorp-logo.svg" alt="">Hambai POS · desarrollada por ricorp.cl</div>`;
+      <div class="c">Comprobante de demostración:<br>no válido como documento tributario</div><hr><div class="c rc"><img src="/ricorp-logo.svg" alt="">Hambai POS · desarrollada por ricorp.cl</div>`;
     $('#receipt-dlg').showModal();
   }
 

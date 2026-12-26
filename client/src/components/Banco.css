@@ -222,10 +222,14 @@
 .bk-article__subtitle { margin: 0; font-size: clamp(18px, 1.6vw, 22px); line-height: 1.45; color: var(--fg-secondary); }
 .bk-article__cover { margin: 0 calc(-1 * clamp(0px, 6vw, 80px)); border-radius: 20px; overflow: hidden; border: 1px solid var(--border); }
 .bk-article__cover img { display: block; width: 100%; height: auto; }
+/* En el teléfono la portada no sale del ancho de la página (el margen negativo pasaba al padding y daba scroll lateral). */
+@media (max-width: 640px) { .bk-article__cover { margin: 0; } }
 
 .bk-showcase { display: grid; grid-template-columns: minmax(0, 260px) 1fr; gap: clamp(20px, 3vw, 36px); align-items: center; padding: clamp(18px, 2.4vw, 28px); border: 1px solid var(--border); border-radius: 24px; background: var(--bg-card); }
 .bk-reel { width: 100%; aspect-ratio: 9 / 16; border-radius: 18px; background: #000; object-fit: cover; }
 .bk-showcase__copy { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+/* Sin reel (p. ej. Styluxe): la tarjeta es solo texto, a una columna. */
+.bk-showcase--solo { grid-template-columns: 1fr; }
 .bk-showcase__title { margin: 0; font-size: 26px; font-weight: 700; color: var(--fg); }
 .bk-showcase__copy .bk-muted { font-size: 15px; line-height: 1.55; }
 @media (max-width: 640px) { .bk-showcase { grid-template-columns: 1fr; } .bk-reel { max-width: 300px; justify-self: center; } }
@@ -248,6 +252,14 @@
 .bk-figure--row figcaption { grid-column: 1 / -1; }
 @media (max-width: 640px) { .bk-figure--row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .bk-diagram { display: block; width: 100%; height: auto; border-radius: 18px; }
+/* Imágenes y tablas escritas en Markdown (posts que no usan <figure>): capturas seguidas quedan en fila y
+   una captura de teléfono no ocupa toda la columna. */
+.bk-prose p:has(> img) { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.bk-prose p > img { flex: 0 1 auto; min-width: 0; max-width: 100%; max-height: 640px; width: auto; height: auto; border-radius: 14px; border: 1px solid var(--border); }
+.bk-prose table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 15px; line-height: 1.5; }
+.bk-prose th, .bk-prose td { padding: 10px 14px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.bk-prose th { color: var(--fg); }
+.bk-prose td img { display: block; max-width: 100%; height: auto; border-radius: 12px; }
 .bk-prose--preview { margin-top: 12px; padding: 20px; border: 1px dashed var(--border); border-radius: 16px; max-height: 70vh; overflow: auto; font-size: 16px; }
 
 /* --- Bloque bloqueado / exclusivo -------------------------------------- */

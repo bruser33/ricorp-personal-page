@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b1424">
+<title>PanelMaps · Trackeo vehicular · demo · ricorp.cl</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 16.5V11l1.8-4.2A2 2 0 0 1 8.6 5.6h6.8a2 2 0 0 1 1.8 1.2L19 11v5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M3.5 11.5h17v4.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z" fill="currentColor"/><circle cx="7.5" cy="17.5" r="1.8" fill="#fff" stroke="currentColor" stroke-width="1.6"/><circle cx="16.5" cy="17.5" r="1.8" fill="#fff" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-pickup" viewBox="0 0 24 24"><path d="M2.5 12.5h19V16a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1z" fill="currentColor"/><path d="M4 12.5 6 8h6.5v4.5M12.5 12.5V9.5h7l1.5 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="7" cy="17.5" r="1.8" fill="#fff" stroke="currentColor" stroke-width="1.6"/><circle cx="17" cy="17.5" r="1.8" fill="#fff" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-truck" viewBox="0 0 24 24"><rect x="2" y="6" width="12" height="10" rx="1" fill="currentColor"/><path d="M14 9h4l3 3.5V16h-7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="6" cy="17.5" r="1.8" fill="#fff" stroke="currentColor" stroke-width="1.6"/><circle cx="17.5" cy="17.5" r="1.8" fill="#fff" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-moto" viewBox="0 0 24 24"><circle cx="5.5" cy="16" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="18.5" cy="16" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 16 9 10h5l2.5 6M14 10l1.5-3H18M9 10h-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 10.5h4.5l-1.5 3h-4z" fill="currentColor"/></symbol>
+  <symbol id="i-live" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-report" viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 15v-3M12 15V9M16 15v-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.5 4.2a4.5 4.5 0 0 0-5.3 5.9L4 15.3a1.9 1.9 0 0 0 2.7 2.7l5.2-5.2a4.5 4.5 0 0 0 5.9-5.3l-2.6 2.6-2.4-.3-.3-2.4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="10" r="2.4" fill="currentColor"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5.5" width="4" height="13" rx="1" fill="currentColor"/><rect x="13.5" y="5.5" width="4" height="13" rx="1" fill="currentColor"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 4v16" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 2.5 20h19z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.1" fill="currentColor"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5.5 21V4M5.5 4.5h11l-2 4 2 4h-11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3 2.4"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-steer" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M3.8 10.5h5.9M14.3 10.5h5.9M12 14.2v6.2" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4h4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<!-- LOGIN -->
+<section id="login" class="screen login" aria-label="Iniciar sesión">
+  <div class="login-art" style="background-image:url(img/hero.webp)">
+    <div class="art-copy">
+      <p class="eyebrow"><span class="dot"></span>Trackeo vehicular</p>
+      <h2>Cada vehículo,<br>cada esquina,<br><em>cada minuto.</em></h2>
+      <ul class="art-stats">
+        <li><b>8</b><span>vehículos en Santiago</span></li>
+        <li><b>5</b><span>puntos de control</span></li>
+        <li><b>1 min</b><span>entre posiciones</span></li>
+      </ul>
+    </div>
+  </div>
+  <div class="login-side">
+    <div class="login-card">
+      <div class="brand-lg"><img src="icon.svg" alt="" width="52" height="52"><div><b>PanelMaps</b><span>Trackeo vehicular</span></div></div>
+      <h1>Entra a tu panel</h1>
+      <form id="login-form" novalidate>
+        <label class="fld">Correo<input id="email" type="email" autocomplete="username" placeholder="admin@panelmaps.cl"></label>
+        <label class="fld">Tipo de usuario
+          <select id="role"><option value="admin">Administrador</option><option value="operario">Operario</option><option value="propietario">Propietario</option></select>
+        </label>
+        <label class="fld">Contraseña<input id="pass" type="password" autocomplete="current-password" placeholder="••••••••"></label>
+        <p id="login-err" class="err" role="alert" hidden></p>
+        <button type="submit" class="btn primary block">Entrar</button>
+      </form>
+      <div class="demo-box">
+        <p class="demo-title">Entrar al demo como</p>
+        <div class="demo-roles">
+          <button type="button" class="role-btn" data-demo="admin"><img src="img/people/p10.webp" alt=""><span><b>Administrador</b><small>Todo + mantenimiento</small></span></button>
+          <button type="button" class="role-btn" data-demo="operario"><img src="img/people/p9.webp" alt=""><span><b>Operario</b><small>Monitoreo y reportes</small></span></button>
+          <button type="button" class="role-btn" data-demo="propietario"><img src="img/people/p11.webp" alt=""><span><b>Propietario</b><small>Solo sus 3 vehículos</small></span></button>
+        </div>
+      </div>
+      <p class="reg-cta">¿Tienes vehículos en la flota? <button type="button" class="link" id="open-register">Regístrate como nuevo propietario</button></p>
+      <p class="fine">Demo con datos sintéticos de Santiago. Versión 2026 de un sistema que desarrollé en 2016 (PHP + Google Maps).</p>
+    </div>
+    <a class="sign" href="https://ricorp.cl" target="_blank" rel="noopener"><img src="/ricorp-logo.svg" alt="ricorp.cl">desarrollada por ricorp.cl</a>
+  </div>
+</section>
+
+<!-- APP -->
+<section id="app" class="screen app" hidden aria-label="Panel">
+  <header class="rail">
+    <div class="rail-brand"><img src="icon.svg" alt="" width="36" height="36"><b>PanelMaps</b></div>
+    <nav class="nav" aria-label="Secciones">
+      <button class="nav-btn on" data-view="live"><svg><use href="#i-live"/></svg><span>En vivo</span></button>
+      <button class="nav-btn" data-view="report"><svg><use href="#i-report"/></svg><span>Reportes</span></button>
+      <button class="nav-btn" data-view="admin" id="nav-admin"><svg><use href="#i-wrench"/></svg><span>Mantención</span></button>
+    </nav>
+    <div class="rail-foot">
+      <div class="me" id="me"></div>
+      <button class="icon-btn" id="logout" aria-label="Cerrar sesión" title="Cerrar sesión"><svg><use href="#i-logout"/></svg></button>
+      <a class="rail-ricorp" href="https://ricorp.cl" target="_blank" rel="noopener" aria-label="desarrollada por ricorp.cl"><img src="/ricorp-logo.svg" alt="ricorp.cl"></a>
+    </div>
+  </header>
+
+  <aside class="panel" id="panel" aria-label="Panel">
+    <div class="view" id="view-live">
+      <div class="v-head">
+        <div><p class="kicker">Flota</p><h2>En vivo</h2></div>
+        <span class="sim" id="sim-clock" title="Hora simulada"></span>
+      </div>
+      <div class="pills" id="live-stats"></div>
+      <ul class="vlist" id="live-list" aria-label="Vehículos"></ul>
+      <div class="empty-state" id="live-empty" hidden>
+        <img src="img/empty.webp" alt="" width="180" height="180">
+        <h3>Aún no tienes vehículos asignados</h3>
+        <p>Cuando el administrador de la flota te asigne tus vehículos, los verás aquí y en el mapa en tiempo real.</p>
+      </div>
+    </div>
+
+    <div class="view" id="view-report" hidden>
+      <div class="v-head"><div><p class="kicker">Historial</p><h2>Reportes</h2></div></div>
+      <form class="search" id="search-form" novalidate>
+        <label class="fld">Fecha inicial<input type="date" id="from"></label>
+        <label class="fld">Fecha final<input type="date" id="to"></label>
+        <label class="fld">Tipo<select id="ftype"></select></label>
+        <button class="btn primary" type="submit"><svg><use href="#i-search"/></svg>Buscar</button>
+      </form>
+      <p class="err" id="search-err" role="alert" hidden></p>
+      <div class="kpis" id="kpis"></div>
+      <ul class="results" id="results" aria-label="Resultados"></ul>
+      <div class="pager" id="pager"></div>
+    </div>
+
+    <div class="view" id="view-route" hidden>
+      <div class="v-head route-head">
+        <button class="icon-btn back" id="route-back" aria-label="Volver a reportes"><svg><use href="#i-back"/></svg></button>
+        <div id="route-title" class="route-title"></div>
+        <button class="icon-btn" id="csv" aria-label="Descargar CSV" title="Descargar CSV"><svg><use href="#i-download"/></svg></button>
+      </div>
+      <div class="days" id="route-days" role="group" aria-label="Día del recorrido"></div>
+      <div class="stats" id="route-stats"></div>
+      <div class="replay">
+        <button class="icon-btn play" id="play" aria-label="Reproducir recorrido"><svg><use href="#i-play"/></svg></button>
+        <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Posición del recorrido">
+        <output id="scrub-time">--:--</output>
+      </div>
+      <div id="route-alerts"></div>
+      <div id="route-passes"></div>
+      <h3 class="h3">Posiciones <small id="dropped-note"></small></h3>
+      <ol class="timeline" id="timeline"></ol>
+    </div>
+
+    <div class="view" id="view-admin" hidden>
+      <div class="v-head"><div><p class="kicker">Administrador</p><h2>Mantenimiento</h2></div>
+        <button class="btn ghost sm" id="reset"><svg><use href="#i-reset"/></svg>Reiniciar demo</button></div>
+      <div class="tabs" id="admin-tabs" role="tablist"></div>
+      <div class="pick-banner" id="pick-banner" hidden><svg><use href="#i-target"/></svg><span>Toca el mapa donde quieres el punto de control.</span><span class="pb-act"><button class="link" id="pick-manual">Escribir coordenadas</button><button class="link" id="pick-cancel">Cancelar</button></span></div>
+      <div class="admin-bar"><p id="admin-count"></p><button class="btn primary sm" id="admin-add"><svg><use href="#i-plus"/></svg><span id="admin-add-label">Agregar</span></button></div>
+      <p class="err" id="admin-err" role="alert" hidden></p>
+      <ul class="alist" id="admin-list"></ul>
+    </div>
+    <footer class="panel-foot"><img src="/ricorp-logo.svg" alt="">Demo con datos sintéticos · desarrollada por ricorp.cl</footer>
+  </aside>
+
+  <main class="stage">
+    <div id="map" aria-label="Mapa"></div>
+    <div class="map-ui">
+      <button class="chip-btn" id="toggle-panel" aria-pressed="false"><svg><use href="#i-panel"/></svg><span>Ocultar panel</span></button>
+      <label class="switch"><input type="checkbox" id="autoload"><span class="track"><span class="knob"></span></span><span class="lbl">Auto cargar mapa</span></label>
+    </div>
+    <div class="legend" id="legend" aria-label="Tipos de vehículo"></div>
+  </main>
+  <p id="toast" class="toast" role="status" hidden></p>
+</section>
+
+<dialog id="register-dlg" aria-labelledby="reg-title">
+  <form method="dialog" class="sheet" id="register-form" novalidate>
+    <button class="icon-btn close" value="cancel" formnovalidate aria-label="Cerrar"><svg><use href="#i-close"/></svg></button>
+    <p class="kicker">Nuevo propietario</p>
+    <h3 id="reg-title">Registra tu cuenta</h3>
+    <p class="fine">Con tu cuenta verás solo tus vehículos. El administrador de la flota te los asigna.</p>
+    <label class="fld">Nombre o razón social<input id="r-name" autocomplete="name"></label>
+    <label class="fld">Correo<input id="r-email" type="email" autocomplete="email"></label>
+    <label class="fld">Celular<input id="r-phone" inputmode="tel" placeholder="+56 9 1234 5678"></label>
+    <label class="fld">Contraseña<input id="r-pass" type="password" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></label>
+    <p class="err" id="reg-err" role="alert" hidden></p>
+    <button class="btn primary block" id="reg-submit" value="ok">Crear cuenta y entrar</button>
+  </form>
+</dialog>
+
+<dialog id="form-dlg" aria-labelledby="f-title">
+  <form method="dialog" class="sheet" id="entity-form" novalidate>
+    <button class="icon-btn close" value="cancel" formnovalidate aria-label="Cerrar"><svg><use href="#i-close"/></svg></button>
+    <p class="kicker" id="f-kicker"></p>
+    <h3 id="f-title"></h3>
+    <div id="f-fields" class="f-grid"></div>
+    <p class="err" id="f-err" role="alert" hidden></p>
+    <button class="btn primary block" id="f-save" value="ok">Guardar</button>
+  </form>
+</dialog>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="domain.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

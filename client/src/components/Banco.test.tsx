@@ -171,6 +171,15 @@ describe('post /banco/<slug>', () => {
     expect(calls.some((c) => c.path.endsWith('/private'))).toBe(false);
   });
 
+  it('sin reel (Styluxe): solo «Demo en vivo», sin video y a una columna', async () => {
+    mockServer({ 'GET /api/banco/me': fail(401, 'unauthorized'), 'GET /api/banco/config': ok(CONFIG), 'GET /api/banco/posts/hambai-pos': ok({ post: { ...POST, reelUrl: '', reelPoster: '' } }) });
+    const { container } = wrap(<BancoPost />);
+    expect(await screen.findByRole('heading', { name: 'Demo en vivo' })).toBeTruthy();
+    expect(container.querySelector('video')).toBeNull();
+    expect(container.querySelector('.bk-showcase--solo')).toBeTruthy();
+    expect(container.querySelector('.bk-showcase')?.textContent).not.toMatch(/reel|vender/i);
+  });
+
   it('suscriptor: repositorio y «Video completo próximamente» si aún no hay video', async () => {
     mockServer({
       'GET /api/banco/me': ok(sub('active')),

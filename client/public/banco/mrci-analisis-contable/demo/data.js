@@ -1,0 +1,56 @@
+// Datos de ejemplo (inventados). Constantes referenciales y editables desde el panel.
+window.MRCI_SEED = {
+  constants: {
+    uf: 39800, utm: 69500, ingresoMinimo: 539000, topeUf: 89.9,
+    sis: 1.54, cesantiaEmpleador: 2.4, cesantiaTrabajador: 0.6, mutualBasica: 0.93, cotizacionEmpleador: 1.0,
+    afp: 11.44, salud: 7, costoInterno: 22000, honorarioMrci: 12500, honorarioMinimo: 150000,
+  },
+  risks: [
+    { level: 1, name: 'Bajo', rate: 0 },
+    { level: 2, name: 'Moderado', rate: 0.68 },
+    { level: 3, name: 'Medio', rate: 1.36 },
+    { level: 4, name: 'Alto', rate: 2.04 },
+    { level: 5, name: 'Muy alto', rate: 3.4 },
+  ],
+  businessTypes: [
+    { id: 'serv', name: 'Servicios profesionales', level: 1 },
+    { id: 'com', name: 'Comercio', level: 2 },
+    { id: 'salud', name: 'Salud', level: 2 },
+    { id: 'alim', name: 'Industria alimentaria', level: 3 },
+    { id: 'trans', name: 'Transporte y logística', level: 4 },
+    { id: 'agro', name: 'Agrícola', level: 4 },
+    { id: 'cons', name: 'Construcción', level: 5 },
+  ],
+  regions: ['Arica y Parinacota', 'Tarapacá', 'Antofagasta', 'Atacama', 'Coquimbo', 'Valparaíso', 'Metropolitana', "O'Higgins", 'Maule', 'Ñuble', 'Biobío', 'La Araucanía', 'Los Ríos', 'Los Lagos', 'Aysén', 'Magallanes'],
+  sellers: [
+    { id: 's1', name: 'Javiera Muñoz', email: 'javiera.munoz@mrci.cl', phone: '+56 9 6123 4471', branch: 'Santiago Centro', rate: 12, active: true, photo: 'p01' },
+    { id: 's2', name: 'Rodrigo Saavedra', email: 'rodrigo.saavedra@mrci.cl', phone: '+56 9 5874 2210', branch: 'Providencia', rate: 10, active: true, photo: 'p02' },
+    { id: 's3', name: 'Patricia Lagos', email: 'patricia.lagos@mrci.cl', phone: '+56 9 7740 1986', branch: 'Concepción', rate: 8, active: true, photo: 'p03' },
+    { id: 's4', name: 'Matías Fuentes', email: 'matias.fuentes@mrci.cl', phone: '+56 9 8302 5567', branch: 'Antofagasta', rate: 15, active: true, photo: 'p04' },
+    { id: 's5', name: 'Sergio Contreras', email: 'sergio.contreras@mrci.cl', phone: '+56 9 9015 3348', branch: 'Valparaíso', rate: 10, active: false, photo: 'p05' },
+  ],
+  admin: { name: 'Carolina Vidal', email: 'admin@mrci.cl', role: 'Gerenta comercial', photo: 'p06' },
+  contacts: [
+    { id: 'c1', name: 'Ana Quispe', role: 'Gerenta de finanzas', company: 'Transportes Los Andes SpA', email: 'ana.quispe@losandes.cl', photo: 'p09' },
+    { id: 'c2', name: 'Hernán Rubio', role: 'Dueño', company: 'Panificadora Rubio', email: 'hernan@panrubio.cl', photo: 'p10' },
+    { id: 'c3', name: 'Isidora Infante', role: 'Jefa de personas', company: 'Constructora Infante y Cía.', email: 'iinfante@cinfante.cl', photo: 'p11' },
+    { id: 'c4', name: 'Diego Peña', role: 'Contralor', company: 'Agrícola Valle de los Andes Ltda.', email: 'dpena@vallelosandes.cl', photo: 'p12' },
+    { id: 'c5', name: 'Marcela Ortiz', role: 'Gerenta general', company: 'Clínica Dental Sonríe', email: 'mortiz@sonrie.cl', photo: 'p08' },
+    { id: 'c6', name: 'Felipe Navarro', role: 'CFO', company: 'Logística Austral S.A.', email: 'fnavarro@austral.cl', photo: 'p07' },
+  ],
+  // Historial para el tablero: [vendedor, contacto, empleados, remuneración, riesgo, negocio, región, mesesAtrás, estado]
+  history: [
+    ['s2', 'c6', 120, 980000, 4, 'trans', 'Magallanes', 5, 'won'],
+    ['s1', 'c5', 18, 1150000, 2, 'salud', 'Metropolitana', 5, 'lost'],
+    ['s3', 'c3', 64, 890000, 5, 'cons', 'Biobío', 4, 'won'],
+    ['s4', 'c1', 42, 760000, 4, 'trans', 'Antofagasta', 4, 'negotiation'],
+    ['s1', 'c2', 22, 620000, 3, 'alim', 'Metropolitana', 3, 'won'],
+    ['s2', 'c4', 85, 640000, 4, 'agro', "O'Higgins", 3, 'lost'],
+    ['s4', 'c3', 30, 1350000, 5, 'cons', 'Antofagasta', 2, 'sent'],
+    ['s1', 'c6', 55, 870000, 4, 'trans', 'Metropolitana', 2, 'won'],
+    ['s3', 'c2', 12, 590000, 3, 'alim', 'Biobío', 1, 'negotiation'],
+    ['s2', 'c5', 9, 1400000, 2, 'salud', 'Valparaíso', 1, 'sent'],
+    ['s1', 'c4', 140, 700000, 4, 'agro', 'Maule', 1, 'negotiation'],
+    ['s4', 'c6', 36, 1100000, 4, 'trans', 'Antofagasta', 0, 'sent'],
+  ],
+};
