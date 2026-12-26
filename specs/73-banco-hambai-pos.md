@@ -44,7 +44,7 @@ minimarkets, botillerías, cafeterías y emprendedores que venden en mesón o en
 - RN-02 **Precios en CLP** con IVA incluido; el comprobante desglosa neto = round(total / 1,19) e IVA = total − neto.
 - RN-03 Catálogo de ejemplo: 24 productos de un minimarket chileno, con códigos EAN-13 de prueba (prefijo 780),
   algunos con descuento y uno agotado. Datos inventados.
-- RN-04 Estático, sin backend: `client/public/banco/hambai-pos/` (HTML/CSS/JS), estado en `localStorage`, sin depender
+- RN-04 Estático, sin backend: `client/public/banco/hambai-pos/demo/` (en `/demo/`: `/banco/hambai-pos/` es el post del banco) (HTML/CSS/JS), estado en `localStorage`, sin depender
   de la red. `noindex`. Firma «desarrollada por ricorp.cl» + logo.
 - RN-05 Mobile first (390 px), también usable en tablet y escritorio (carrito al costado desde 900 px).
 - RN-06 Accesible: botones con texto o `aria-label`, foco visible, contraste AA, `prefers-reduced-motion`.

@@ -3,7 +3,7 @@ import { useLang, type Lang } from '../i18n';
 import { ApiError, bancoApi, type PostPrivado, type PostPublico } from '../lib/bancoApi';
 import { RUTAS, alNavegar, bancoSlugDeUrl } from '../lib/rutas';
 import { AutorFila, BloqueBloqueado, GithubEstado } from './BancoCuenta';
-import { esActiva, useBancoCuenta } from '../lib/useBancoCuenta';
+import { esActiva, esAdmin, PRECIO_DEFAULT, useBancoCuenta } from '../lib/useBancoCuenta';
 import { GithubIcon } from './BancoIcons';
 import { Footline } from './Footline';
 import './Banco.css';
@@ -22,7 +22,11 @@ export function BancoPost() {
   const slug = bancoSlugDeUrl() ?? '';
   const { cuenta, vuelta, recargar, salir } = useBancoCuenta();
   const [estado, setEstado] = useState<Estado>({ fase: 'cargando' });
-  const activa = esActiva(cuenta);
+  const admin = esAdmin(cuenta);
+  /* Solo el admin: alterna entre su vista completa y la de un visitante sin suscripción. */
+  const [comoVisitante, setComoVisitante] = useState(false);
+  const activa = esActiva(cuenta) && !(admin && comoVisitante);
+  const cuentaVista = admin && comoVisitante ? ({ fase: 'visitante', price: cuenta.fase === 'cuenta' ? cuenta.me.price : PRECIO_DEFAULT } as const) : cuenta;
 
   useEffect(() => {
     let vivo = true;
@@ -58,6 +62,18 @@ export function BancoPost() {
     <section id="banco-post" className="bk-page">
       <article className="container bk-article">
         <Volver esp={esp} />
+        {admin && (
+          <div className="bk-adminbar" role="region" aria-label={esp ? 'Vista de administrador' : 'Admin view'}>
+            <span>
+              {comoVisitante
+                ? esp ? 'Estás viendo el post como un visitante sin suscripción.' : 'You are viewing the post as a visitor without a subscription.'
+                : esp ? 'Eres admin: ves el post completo, con repo y video.' : 'You are admin: you see the full post, with repo and video.'}
+            </span>
+            <button type="button" className="bk-btn bk-btn--ghost" aria-pressed={comoVisitante} onClick={() => setComoVisitante((v) => !v)}>
+              {comoVisitante ? (esp ? 'Volver a vista admin' : 'Back to admin view') : esp ? 'Ver como visitante' : 'View as visitor'}
+            </button>
+          </div>
+        )}
         <header className="bk-article__head">
           <h1 className="bk-article__title">{p.title}</h1>
           <p className="bk-article__subtitle">{p.subtitle}</p>
@@ -104,7 +120,7 @@ export function BancoPost() {
         <div className="bk-prose" dangerouslySetInnerHTML={{ __html: p.html }} />
 
         {/* Cada proyecto tiene repo y video completo (o lo tendrá): el bloque va siempre. */}
-        {activa ? <Exclusivo lang={lang} slug={p.slug} onGithub={recargar} /> : <BloqueBloqueado lang={lang} cuenta={cuenta} vuelta={vuelta} onSalir={salir} />}
+        {activa ? <Exclusivo lang={lang} slug={p.slug} onGithub={recargar} /> : <BloqueBloqueado lang={lang} cuenta={cuentaVista} vuelta={vuelta} onSalir={salir} />}
       </article>
       <Footline />
     </section>

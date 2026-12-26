@@ -326,7 +326,7 @@ describe('banco de proyectos', () => {
       assert.match(p.html, /<svg class="bk-diagram"/);
       assert.match(p.html, /Inversión de dependencias/);
       assert.ok(!/lo rehice/i.test(p.html));
-      assert.equal(p.demoUrl, '/banco/hambai-pos/');
+      assert.equal(p.demoUrl, '/banco/hambai-pos/demo/');
       assert.equal(p.reelUrl, '/banco/videos/hambai-pos-reel.mp4');
       assert.deepEqual(p.personas.map((x) => x.rol), ['Cajero/a', 'Jefe/a de tienda', 'Dueño/a']);
       assert.equal(p.hasRepo, true);
@@ -354,6 +354,19 @@ describe('banco de proyectos', () => {
       await BancoPost.updateOne({ slug: 'hambai-pos' }, { fullVideoUrl: VIDEO });
       const withVideo = await api(ctx.base, 'GET', '/api/banco/posts/hambai-pos/private', { cookie });
       assert.equal(withVideo.json.fullVideo.embedUrl, 'https://www.youtube-nocookie.com/embed/AbCdEf12345?rel=0');
+    });
+
+    test('el superadmin ve lo exclusivo sin suscripción y /me lo marca como admin', async () => {
+      const { cookie } = await makeClient({ email: 'admin-vista@ricorp.test', roles: ['superadmin'] });
+      const me = await api(ctx.base, 'GET', '/api/banco/me', { cookie });
+      assert.equal(me.json.isAdmin, true);
+      assert.equal(me.json.subscription.status, 'none');
+      const ok = await api(ctx.base, 'GET', '/api/banco/posts/hambai-pos/private', { cookie });
+      assert.equal(ok.status, 200);
+      assert.equal(ok.json.repoUrl, `https://github.com/${REPO}`);
+      const cliente = await makeClient({ email: 'cliente-vista@ricorp.test' });
+      assert.equal((await api(ctx.base, 'GET', '/api/banco/me', { cookie: cliente.cookie })).json.isAdmin, false);
+      assert.equal((await api(ctx.base, 'GET', '/api/banco/posts/hambai-pos/private', { cookie: cliente.cookie })).status, 402);
     });
 
     test('el seed crea lo que falta y nunca pisa lo editado', async () => {

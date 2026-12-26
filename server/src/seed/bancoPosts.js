@@ -17,7 +17,7 @@ export const BANCO_SEED = () => [
       { rol: 'Jefe/a de tienda', uso: 'Controla precios, descuentos y el stock bajo.' },
       { rol: 'Dueño/a', uso: 'Revisa las ventas del día y gestiona a su equipo.' },
     ],
-    demoUrl: '/banco/hambai-pos/',
+    demoUrl: '/banco/hambai-pos/demo/',
     repo: 'bruser33/hambai-pos',
     reelUrl: '/banco/videos/hambai-pos-reel.mp4',
     reelPoster: '/banco/videos/hambai-pos-reel-poster.webp',

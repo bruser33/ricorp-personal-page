@@ -11,7 +11,9 @@ export type Cuenta =
 export const PRECIO_DEFAULT = 17_990;
 const VUELTA_INTENTOS = 10;
 
-export const esActiva = (c: Cuenta) => c.fase === 'cuenta' && c.me.subscription.status === 'active';
+export const esAdmin = (c: Cuenta) => c.fase === 'cuenta' && c.me.isAdmin === true;
+/* El admin cuenta como acceso completo (el server también lo deja pasar en /private). */
+export const esActiva = (c: Cuenta) => c.fase === 'cuenta' && (c.me.subscription.status === 'active' || c.me.isAdmin === true);
 
 /** Estado de la cuenta del banco. Al volver del pago (?suscripcion=vuelta) consulta de nuevo cada 3 s:
     el webhook puede tardar y nunca se confía en el redirect (RN-04). */

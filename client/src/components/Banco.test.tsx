@@ -53,7 +53,7 @@ const POST = {
   ...RESUMEN,
   html: '<p>Este proyecto nació en 2016… lleva años en implementación y actualizaciones; así se ve hoy.</p><h2>SOLID, letra por letra</h2>',
   personas: [{ rol: 'Cajero/a', uso: 'Vende en el mesón.' }],
-  demoUrl: '/banco/hambai-pos/',
+  demoUrl: '/banco/hambai-pos/demo/',
   reelUrl: '/banco/videos/hambai-pos-reel.mp4',
   reelPoster: '/banco/videos/hambai-pos-reel-poster.webp',
   hasRepo: true,
@@ -162,7 +162,7 @@ describe('post /banco/<slug>', () => {
     expect(screen.getByRole('heading', { name: 'SOLID, letra por letra' })).toBeTruthy();
     expect(container.querySelector('.bk-prose')?.textContent).toMatch(/lleva años en implementación y actualizaciones; así se ve hoy/);
     expect(container.querySelector('video.bk-reel')?.getAttribute('src')).toBe(POST.reelUrl);
-    expect(screen.getByRole('link', { name: /Abrir demo en vivo/ }).getAttribute('href')).toBe('/banco/hambai-pos/');
+    expect(screen.getByRole('link', { name: /Abrir demo en vivo/ }).getAttribute('href')).toBe('/banco/hambai-pos/demo/');
     expect(
       screen.getByRole('heading', { name: 'Suscríbete y forma parte de mi comunidad para ver el código en GitHub y el video completo explicando cada funcionalidad' })
     ).toBeTruthy();
@@ -183,6 +183,34 @@ describe('post /banco/<slug>', () => {
     expect(repo.getAttribute('href')).toBe('https://github.com/bruser33/hambai-pos');
     expect(screen.getByText('Video completo próximamente')).toBeTruthy();
     expect(screen.queryByText(/para ver el código en GitHub/)).toBeNull();
+  });
+
+  it('admin sin suscripción: ve todo y puede alternar a la vista de visitante', async () => {
+    mockServer({
+      'GET /api/banco/me': ok({ ...sub('none'), isAdmin: true }),
+      'GET /api/auth/me': ok({ user: { email: 'pedro@ricorp.test' } }),
+      'GET /api/banco/posts/hambai-pos': ok({ post: POST }),
+      'GET /api/banco/posts/hambai-pos/private': ok(PRIVADO()),
+    });
+    wrap(<BancoPost />);
+    expect(await screen.findByRole('link', { name: /Abrir repositorio/ })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Ver como visitante' }));
+    expect(screen.queryByRole('link', { name: /Abrir repositorio/ })).toBeNull();
+    expect(screen.getByText(/para ver el código en GitHub/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Volver a vista admin' }));
+    expect(await screen.findByRole('link', { name: /Abrir repositorio/ })).toBeTruthy();
+  });
+
+  it('cliente normal: no ve la barra de admin', async () => {
+    mockServer({
+      'GET /api/banco/me': ok(sub('active')),
+      'GET /api/auth/me': ok({ user: { email: 'socio@ricorp.test' } }),
+      'GET /api/banco/posts/hambai-pos': ok({ post: POST }),
+      'GET /api/banco/posts/hambai-pos/private': ok(PRIVADO()),
+    });
+    wrap(<BancoPost />);
+    await screen.findByRole('link', { name: /Abrir repositorio/ });
+    expect(screen.queryByRole('button', { name: 'Ver como visitante' })).toBeNull();
   });
 
   it('suscriptor con video completo: embed de YouTube', async () => {

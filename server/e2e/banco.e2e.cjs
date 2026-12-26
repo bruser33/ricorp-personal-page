@@ -75,7 +75,7 @@ const shot = (p, name) => (SHOTS ? p.screenshot({ path: `${SHOTS}/${name}.png` }
   ok('AC-10 post completo para todos', prose.includes('así se ve hoy') && prose.includes('Inversión de dependencias') && prose.includes('Decisiones (ADR)'));
   ok('AC-10 diagrama de capas', (await p.$('.bk-prose svg.bk-diagram')) !== null);
   ok('AC-10 reel público', (await p.getAttribute('video.bk-reel', 'src')) === '/banco/videos/hambai-pos-reel.mp4');
-  ok('AC-10 demo pública', (await p.getAttribute('a:has-text("Abrir demo en vivo")', 'href')) === '/banco/hambai-pos/');
+  ok('AC-10 demo pública', (await p.getAttribute('a:has-text("Abrir demo en vivo")', 'href')) === '/banco/hambai-pos/demo/');
   ok('AC-10 bloque bloqueado', await p.isVisible('text=Suscríbete y forma parte de mi comunidad para ver el código en GitHub y el video completo explicando cada funcionalidad'));
   ok('AC-10 sin repo/video en el HTML público', !/github\.com\/bruser33|youtube/.test(await p.content()));
   const reelOk = await fetch(`${FRONT}/banco/videos/hambai-pos-reel.mp4`, { method: 'HEAD' }).then((r) => r.ok);

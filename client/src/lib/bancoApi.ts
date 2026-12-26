@@ -20,7 +20,7 @@ export type BancoSubscription = {
 };
 
 export type PaymentsInfo = { provider: string; configured: boolean; mode: string | null };
-export type BancoMe = { subscription: BancoSubscription; price: number; payments: PaymentsInfo };
+export type BancoMe = { subscription: BancoSubscription; price: number; payments: PaymentsInfo; isAdmin?: boolean };
 export type BancoConfig = { price: number; currency: 'CLP'; payments: PaymentsInfo };
 export type BancoUser = { id: string; name: string; email: string | null; roles: string[]; audiences: string[] };
 export type AdminSubscriber = BancoSubscription & { id: string; email: string | null; name: string; createdAt: string };

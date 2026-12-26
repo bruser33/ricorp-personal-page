@@ -245,7 +245,7 @@ function PostForm({ esp, id, inicial, onCancel, onSaved }: { esp: boolean; id: s
         {campo('slug', 'Slug', esp ? 'Va en la URL: ricorp.cl/banco/<slug>' : 'URL: ricorp.cl/banco/<slug>', 'hambai-pos')}
         {campo('subtitle', esp ? 'Subtítulo' : 'Subtitle')}
         {campo('cover', esp ? 'Portada (ruta o URL)' : 'Cover (path or URL)', undefined, '/banco/capturas/…/portada.webp')}
-        {campo('demoUrl', esp ? 'Demo en vivo (pública)' : 'Live demo (public)', undefined, '/banco/hambai-pos/')}
+        {campo('demoUrl', esp ? 'Demo en vivo (pública)' : 'Live demo (public)', undefined, '/banco/hambai-pos/demo/')}
         {campo('reelUrl', esp ? 'Reel 9:16 (público)' : 'Reel 9:16 (public)', undefined, '/banco/videos/…-reel.mp4')}
         {campo('reelPoster', esp ? 'Póster del reel' : 'Reel poster')}
         {campo('fullVideoUrl', esp ? 'Video completo 16:9 (solo suscriptores)' : 'Full video 16:9 (subscribers only)', esp ? 'YouTube no listado. Nunca sale en la parte pública.' : 'Unlisted YouTube. Never public.', 'https://youtu.be/…')}

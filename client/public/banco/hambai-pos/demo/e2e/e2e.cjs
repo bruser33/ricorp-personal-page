@@ -1,6 +1,6 @@
 // Gate e2e SPEC-73. Uso: PW=<ruta playwright> node e2e.cjs <url base>   (sirve client/public con cualquier server estático)
 const { chromium } = require(process.env.PW);
-const BASE = process.argv[2] || 'http://127.0.0.1:8765/banco/hambai-pos/';
+const BASE = process.argv[2] || 'http://127.0.0.1:8765/banco/hambai-pos/demo/';
 const results = []; const ok = (n, c, d = '') => { results.push([n, !!c, d]); };
 (async () => {
   const b = await chromium.launch({ headless: true, executablePath: process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });

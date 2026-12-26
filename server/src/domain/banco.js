@@ -36,6 +36,8 @@ export function createBanco({ env, clock, logger, frontUrl, mercadoPagoFetch = f
     if (!user.roles?.includes('superadmin')) throw new HttpError(403, 'forbidden', 'Esta cuenta no es de administrador');
   };
   const activeSub = async (user) => (user ? BancoSubscription.findOne({ userId: user._id, status: 'active' }) : null);
+  /* El superadmin (Pedro) ve todo lo exclusivo sin suscripción, para revisar los posts. */
+  const isAdmin = (user) => Boolean(user?.roles?.includes('superadmin'));
 
   function view(sub) {
     if (!sub) return { status: 'none', githubUsername: null, github: { state: 'none', repos: [] }, activeSince: null };
@@ -116,7 +118,7 @@ export function createBanco({ env, clock, logger, frontUrl, mercadoPagoFetch = f
     async me(user) {
       requireUser(user);
       const sub = await BancoSubscription.findOne({ userId: user._id });
-      return { subscription: view(sub), price, payments: this.payments };
+      return { subscription: view(sub), price, payments: this.payments, isAdmin: isAdmin(user) };
     },
 
     async setGithubUsername(user, raw) {
@@ -202,8 +204,8 @@ export function createBanco({ env, clock, logger, frontUrl, mercadoPagoFetch = f
       requireUser(user);
       const post = await posts.bySlug(slug);
       const sub = await activeSub(user);
-      if (!sub) throw new HttpError(402, 'subscription_required', 'Suscríbete para ver el código y el video completo');
-      return { ...subscriberView(post), github: view(sub).github, githubUsername: sub.githubUsername || null };
+      if (!sub && !isAdmin(user)) throw new HttpError(402, 'subscription_required', 'Suscríbete para ver el código y el video completo');
+      return { ...subscriberView(post), github: view(sub).github, githubUsername: sub?.githubUsername || null };
     },
     /* Compatibilidad: todos los repos del banco para un suscriptor activo. */
     async projects(user) {
