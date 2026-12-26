@@ -26,6 +26,27 @@ export const BANCO_SEED = () => [
     order: 1,
     publishedAt: new Date('2026-12-25T12:00:00-03:00'),
   },
+  {
+    slug: 'styluxe',
+    title: 'Styluxe: belleza a domicilio en web, móvil y API, por dentro',
+    subtitle: 'Nació en 2021 como «BarberApp», en bocetos; hoy es un monorepo MERN con React, React Native y un dominio compartido.',
+    cover: '/banco/capturas/styluxe/portada-post.webp',
+    body: md('styluxe.md'),
+    personas: [
+      { rol: 'Clienta/e', uso: 'Busca profesionales certificados, reserva servicio, día y hora, y califica.' },
+      { rol: 'Profesional', uso: 'Sube sus títulos, fija tarifas, acepta solicitudes y ve sus ganancias (90 %).' },
+      { rol: 'Equipo Styluxe', uso: 'Aprueba certificaciones y ve reservas y la comisión del 10 %.' },
+    ],
+    demoUrl: '/banco/styluxe/demo/',
+    // Vacío hasta subir bruser33/styluxe a GitHub: con repo, cada suscriptor recibiría una invitación a un repo que aún no existe.
+    repo: '',
+    reelUrl: '',
+    reelPoster: '',
+    fullVideoUrl: '',
+    published: true,
+    order: 2,
+    publishedAt: new Date('2026-12-26T12:00:00-03:00'),
+  },
 ];
 
 export async function seedBancoPosts(posts = BANCO_SEED()) {

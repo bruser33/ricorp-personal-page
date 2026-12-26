@@ -226,6 +226,8 @@
 .bk-showcase { display: grid; grid-template-columns: minmax(0, 260px) 1fr; gap: clamp(20px, 3vw, 36px); align-items: center; padding: clamp(18px, 2.4vw, 28px); border: 1px solid var(--border); border-radius: 24px; background: var(--bg-card); }
 .bk-reel { width: 100%; aspect-ratio: 9 / 16; border-radius: 18px; background: #000; object-fit: cover; }
 .bk-showcase__copy { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+/* Sin reel (p. ej. Styluxe): la tarjeta es solo texto, a una columna. */
+.bk-showcase--solo { grid-template-columns: 1fr; }
 .bk-showcase__title { margin: 0; font-size: 26px; font-weight: 700; color: var(--fg); }
 .bk-showcase__copy .bk-muted { font-size: 15px; line-height: 1.55; }
 @media (max-width: 640px) { .bk-showcase { grid-template-columns: 1fr; } .bk-reel { max-width: 300px; justify-self: center; } }

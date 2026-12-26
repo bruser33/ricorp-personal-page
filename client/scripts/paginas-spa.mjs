@@ -9,9 +9,9 @@ import { resolve } from 'node:path';
 
 const DIST = resolve(import.meta.dirname, '../dist');
 const INDEX = resolve(DIST, 'index.html');
-for (const ruta of ['contacto', 'trayectoria', 'lab', 'banco', 'banco/ingresar', 'banco/admin', 'banco/hambai-pos']) {
+for (const ruta of ['contacto', 'trayectoria', 'lab', 'banco', 'banco/ingresar', 'banco/admin', 'banco/hambai-pos', 'banco/styluxe']) {
   mkdirSync(resolve(DIST, ruta), { recursive: true });
   copyFileSync(INDEX, resolve(DIST, ruta, 'index.html'));
 }
 copyFileSync(INDEX, resolve(DIST, '404.html'));
-console.log('[paginas-spa] dist/contacto/, dist/trayectoria/, dist/lab/, dist/banco/ (+ingresar, admin, hambai-pos) y dist/404.html');
+console.log('[paginas-spa] dist/contacto/, dist/trayectoria/, dist/lab/, dist/banco/ (+ingresar, admin, hambai-pos, styluxe) y dist/404.html');
