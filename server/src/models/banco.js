@@ -17,8 +17,9 @@ const BancoSubscriptionSchema = new Schema(
     /* Quién decidió el estado vigente: Mercado Pago (webhook) o Pedro a mano (admin). */
     source: { type: String, enum: ['mp', 'admin'], default: 'mp' },
     githubUsername: String,
-    /* Último estado del preapproval en Mercado Pago (pending | authorized | paused | cancelled). */
-    mp: { preapprovalId: String, status: String, initPoint: String, updatedAt: Date },
+    /* Cobro en el proveedor de pagos (hoy Mercado Pago Suscripciones; mañana Whop): id externo de la
+       suscripción, su último estado en el proveedor y el link de pago. Ver lib/bancoPaymentProvider.js. */
+    billing: { provider: String, externalId: String, status: String, checkoutUrl: String, updatedAt: Date },
     activeSince: Date,
     inactiveSince: Date,
     /* Notificaciones ya procesadas (x-request-id o id del evento): RN-04, idempotencia. Se guardan
@@ -35,7 +36,36 @@ const BancoSubscriptionSchema = new Schema(
   },
   { timestamps: true }
 );
-BancoSubscriptionSchema.index({ 'mp.preapprovalId': 1 }, { sparse: true });
+BancoSubscriptionSchema.index({ 'billing.externalId': 1 }, { sparse: true });
 export const BancoSubscription = model('BancoSubscription', BancoSubscriptionSchema);
 
-export const BANCO_MODELS = [BancoSubscription];
+/* Posts del Banco (catálogo en Mongo, editable desde /banco/admin). Público: todo menos `repo` y
+   `fullVideoUrl`, que solo salen por el endpoint de suscriptores (RN-02). `body` es markdown escrito por
+   el superadmin (contenido de confianza: admite HTML, p.ej. el diagrama SVG). */
+const PersonaSchema = new Schema({ rol: String, uso: String }, { _id: false });
+const BancoPostSchema = new Schema(
+  {
+    slug: { type: String, required: true, unique: true },
+    title: { type: String, required: true },
+    subtitle: String,
+    cover: String,
+    body: { type: String, default: '' },
+    personas: { type: [PersonaSchema], default: [] },
+    demoUrl: String,
+    /* 'owner/nombre' en GitHub: al suscriptor activo se le invita como colaborador de solo lectura. */
+    repo: String,
+    /* Reel vertical 9:16, público (archivo en client/public/banco/videos/ o YouTube Shorts). */
+    reelUrl: String,
+    reelPoster: String,
+    /* Video completo 16:9: SOLO suscriptores. URL de YouTube «no listado». */
+    fullVideoUrl: String,
+    published: { type: Boolean, default: false },
+    order: { type: Number, default: 0 },
+    publishedAt: Date,
+  },
+  { timestamps: true }
+);
+BancoPostSchema.index({ published: 1, order: 1 });
+export const BancoPost = model('BancoPost', BancoPostSchema);
+
+export const BANCO_MODELS = [BancoSubscription, BancoPost];

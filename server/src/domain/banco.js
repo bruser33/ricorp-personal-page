@@ -1,31 +1,28 @@
-/* Banco de proyectos de ricorp.cl (SPEC-75): suscripción con Mercado Pago (preapproval) y acceso de
-   solo lectura a los repos privados en GitHub.
+/* Banco de proyectos de ricorp.cl (SPEC-75): suscripción, acceso de solo lectura a los repos en GitHub
+   y lo exclusivo de cada post (repo y video completo).
 
    - RN-02: el acceso se decide SOLO acá, a partir de BancoSubscription.status.
-   - RN-04: el webhook verifica la firma y NO confía en el cuerpo: vuelve a leer el preapproval en
-     Mercado Pago. Es idempotente: cada notificación (x-request-id) se procesa una vez y una
-     transición al mismo estado no repite la llamada a GitHub.
-   - RN-01: Mercado Pago corre con las credenciales que haya en BANCO_MP_ACCESS_TOKEN (TEST-… =
-     modo prueba). Pasar a producción es solo cambiar variables.
+   - RN-04: el webhook lo interpreta el proveedor de pagos (lib/bancoPaymentProvider.js), que verifica la
+     firma y vuelve a leer el estado en su API. Acá se aplica de forma idempotente: cada notificación se
+     procesa una vez y una transición al mismo estado no repite la llamada a GitHub.
+   - RN-01: el proveedor corre con las credenciales que haya (TEST-… = modo prueba).
    - RN-05: el token de GitHub vive en lib/github.js y nunca entra en un log ni en una respuesta. */
 import crypto from 'node:crypto';
 import { BancoSubscription, User } from '../models/index.js';
 import { HttpError } from '../lib/errors.js';
-import { createMercadoPagoClient, verifySignature } from '../lib/mercadopago.js';
 import { createGithubAccess, isGithubUsername } from '../lib/github.js';
-import { BANCO_CATALOG, bancoRepos } from './bancoCatalog.js';
+import { createMercadoPagoProvider } from '../lib/bancoPaymentProvider.js';
+import { createBancoPosts, publicView, subscriberView, summary, renderMarkdown } from './bancoPosts.js';
 
 export const BANCO_WEBHOOK_PATH = '/api/banco/webhook';
 export const DEFAULT_PRICE_CLP = 17_990;
 const MAX_EVENTS = 50;
 
-/* Estado del preapproval en Mercado Pago → estado del acceso. `pending` no cambia nada. */
-export const MP_TO_STATUS = { authorized: 'active', paused: 'inactive', cancelled: 'inactive' };
-
-export function createBanco({ env, clock, logger, frontUrl, mercadoPagoFetch = fetch, githubFetch = fetch, catalog = BANCO_CATALOG }) {
-  const mp = createMercadoPagoClient({ accessToken: env.BANCO_MP_ACCESS_TOKEN, fetchImpl: mercadoPagoFetch, baseUrl: env.MP_API_BASE });
+export function createBanco({ env, clock, logger, frontUrl, mercadoPagoFetch = fetch, githubFetch = fetch, paymentProvider = null }) {
+  /* Un solo punto de cambio para Whop: pasar otro proveedor acá (app.js). */
+  const payments = paymentProvider || createMercadoPagoProvider({ env, fetchImpl: mercadoPagoFetch, logger });
   const github = createGithubAccess({ token: env.GITHUB_BANCO_TOKEN, fetchImpl: githubFetch, baseUrl: env.GITHUB_API_BASE });
-  const repos = bancoRepos(catalog);
+  const posts = createBancoPosts({ clock });
   const price = Math.round(Number(env.BANCO_PRICE_CLP) || DEFAULT_PRICE_CLP);
   const siteUrl = String(env.PUBLIC_SITE_URL || frontUrl).replace(/\/$/, '');
   const now = () => new Date(clock());
@@ -38,6 +35,7 @@ export function createBanco({ env, clock, logger, frontUrl, mercadoPagoFetch = f
     requireUser(user);
     if (!user.roles?.includes('superadmin')) throw new HttpError(403, 'forbidden', 'Esta cuenta no es de administrador');
   };
+  const activeSub = async (user) => (user ? BancoSubscription.findOne({ userId: user._id, status: 'active' }) : null);
 
   function view(sub) {
     if (!sub) return { status: 'none', githubUsername: null, github: { state: 'none', repos: [] }, activeSince: null };
@@ -51,46 +49,56 @@ export function createBanco({ env, clock, logger, frontUrl, mercadoPagoFetch = f
     };
   }
 
-  /* ─── GitHub: invitar / quitar. Nunca lanza: el resultado queda en sub.github. */
-  async function grantGithub(sub) {
+  /* ─── GitHub: invitar / quitar. Nunca lanza: el resultado queda en sub.github. `only` = un repo. */
+  async function grantGithub(sub, only = null) {
     const username = sub.githubUsername;
     if (!username) return setGithub(sub, { state: 'none', error: 'Falta tu usuario de GitHub', repos: [] });
     if (!github.configured) return setGithub(sub, { state: 'error', error: 'GitHub no está configurado', repos: [] });
+    const repos = only ? [only] : await posts.repos();
     const results = [];
     try {
       for (const repo of repos) results.push({ repo, result: await github.invite(repo, username) });
-      return setGithub(sub, { state: 'invited', grantedTo: username, error: null, repos: results });
+      return setGithub(sub, { state: 'invited', grantedTo: username, error: null, repos: mergeRepos(sub, results) });
     } catch (err) {
       logger.error(`[banco] github invitar: ${err.message}`);
-      return setGithub(sub, { state: 'error', grantedTo: username, error: err.message, repos: results });
+      return setGithub(sub, { state: 'error', grantedTo: username, error: err.message, repos: mergeRepos(sub, results) });
     }
   }
 
-  async function revokeGithub(sub) {
+  async function revokeGithub(sub, only = null) {
     const username = sub.github?.grantedTo || sub.githubUsername;
     if (!username) return setGithub(sub, { state: 'none', error: null, repos: [] });
     if (!github.configured) return setGithub(sub, { state: 'error', error: 'GitHub no está configurado', repos: sub.github?.repos || [] });
+    const repos = only ? [only] : await posts.repos();
     const results = [];
     try {
       for (const repo of repos) results.push({ repo, result: await github.remove(repo, username) });
-      return setGithub(sub, { state: 'removed', grantedTo: null, error: null, repos: results });
+      const merged = mergeRepos(sub, results);
+      const anyLeft = merged.some((r) => r.result !== 'removed');
+      return setGithub(sub, { state: only && anyLeft ? sub.github?.state || 'invited' : 'removed', grantedTo: only && anyLeft ? username : null, error: null, repos: merged });
     } catch (err) {
       logger.error(`[banco] github quitar: ${err.message}`);
-      return setGithub(sub, { state: 'error', error: err.message, repos: results });
+      return setGithub(sub, { state: 'error', error: err.message, repos: mergeRepos(sub, results) });
     }
   }
 
+  const mergeRepos = (sub, results) => {
+    const map = new Map((sub.github?.repos || []).map((r) => [r.repo, { repo: r.repo, result: r.result }]));
+    for (const r of results) map.set(r.repo, r);
+    return [...map.values()];
+  };
+
   async function setGithub(sub, patch) {
-    const github = { ...(sub.github?.toObject?.() ?? sub.github ?? {}), ...patch, at: now() };
-    await BancoSubscription.updateOne({ _id: sub._id }, { $set: { github } });
-    sub.github = github;
+    const gh = { ...(sub.github?.toObject?.() ?? sub.github ?? {}), ...patch, at: now() };
+    await BancoSubscription.updateOne({ _id: sub._id }, { $set: { github: gh } });
+    sub.github = gh;
     return sub;
   }
 
   /* Transición atómica: solo quien cambia el estado dispara GitHub (dos webhooks iguales en
      paralelo no invitan dos veces). Devuelve la suscripción actualizada o null si ya estaba ahí. */
-  async function transition(subId, target, source, extra = {}) {
-    const set = { status: target, source, ...extra };
+  async function transition(subId, target, source) {
+    const set = { status: target, source };
     if (target === 'active') set.activeSince = now();
     if (target === 'inactive') set.inactiveSince = now();
     const sub = await BancoSubscription.findOneAndUpdate({ _id: subId, status: { $ne: target } }, { $set: set }, { new: true });
@@ -102,14 +110,13 @@ export function createBanco({ env, clock, logger, frontUrl, mercadoPagoFetch = f
 
   return {
     price,
-    mpConfigured: mp.configured,
-    mpMode: mp.mode,
+    payments: { provider: payments.id, configured: payments.configured, mode: payments.mode },
     githubConfigured: github.configured,
 
     async me(user) {
       requireUser(user);
       const sub = await BancoSubscription.findOne({ userId: user._id });
-      return { subscription: view(sub), price, mpConfigured: mp.configured, mpMode: mp.mode };
+      return { subscription: view(sub), price, payments: this.payments };
     },
 
     async setGithubUsername(user, raw) {
@@ -129,125 +136,147 @@ export function createBanco({ env, clock, logger, frontUrl, mercadoPagoFetch = f
       return { subscription: view(sub) };
     },
 
-    /* Crea el preapproval (status pending) y devuelve el link de pago de Mercado Pago. */
+    /* Crea la suscripción en el proveedor y devuelve el link de pago. */
     async subscribe(user, body = {}) {
       requireUser(user);
       if (body.githubUsername !== undefined && body.githubUsername !== '') await this.setGithubUsername(user, body.githubUsername);
       const existing = await BancoSubscription.findOne({ userId: user._id });
       if (existing?.status === 'active') throw new HttpError(409, 'already_active', 'Tu suscripción ya está activa');
-      if (!mp.configured) throw new HttpError(503, 'payments_not_configured', 'Los pagos aún no están disponibles. Prueba más tarde.');
+      if (!payments.configured) throw new HttpError(503, 'payments_not_configured', 'Los pagos aún no están disponibles. Prueba más tarde.');
       if (!user.email) throw new HttpError(400, 'email_required', 'Tu cuenta necesita un correo para suscribirte');
-      const pre = await mp.createPreapproval(
-        {
-          reason: 'Banco de proyectos ricorp.cl — Acceso mensual',
-          external_reference: String(user._id),
-          payer_email: user.email,
-          back_url: `${siteUrl}/banco/?suscripcion=vuelta`,
-          auto_recurring: { frequency: 1, frequency_type: 'months', transaction_amount: price, currency_id: 'CLP' },
-          status: 'pending',
-        },
-        { idempotencyKey: `banco-${user._id}-${crypto.randomUUID()}` }
-      ).catch((err) => {
-        logger.error(`[banco] mp preapproval: ${err.message}`);
-        throw new HttpError(502, 'mp_error', 'Mercado Pago no respondió. Prueba de nuevo en un momento.');
-      });
-      if (!pre?.init_point) throw new HttpError(502, 'mp_error', 'Mercado Pago no entregó el link de pago');
+      const checkout = await payments
+        .createCheckout({ userId: String(user._id), email: user.email, priceCLP: price, backUrl: `${siteUrl}/banco/?suscripcion=vuelta`, idempotencyKey: `banco-${user._id}-${crypto.randomUUID()}` })
+        .catch((err) => {
+          logger.error(`[banco] ${payments.id} checkout: ${err.message}`);
+          throw new HttpError(502, 'payments_error', 'El medio de pago no respondió. Prueba de nuevo en un momento.');
+        });
+      if (!checkout?.checkoutUrl) throw new HttpError(502, 'payments_error', 'El medio de pago no entregó el link de pago');
       await BancoSubscription.updateOne(
         { userId: user._id },
         {
-          $set: { 'mp.preapprovalId': String(pre.id), 'mp.status': pre.status || 'pending', 'mp.initPoint': pre.init_point, 'mp.updatedAt': now() },
+          $set: { billing: { provider: payments.id, externalId: checkout.externalId, status: checkout.status, checkoutUrl: checkout.checkoutUrl, updatedAt: now() } },
           $setOnInsert: { status: 'pending', source: 'mp' },
         },
         { upsert: true }
       );
-      return { initPoint: pre.init_point, mode: mp.mode };
+      return { checkoutUrl: checkout.checkoutUrl, mode: payments.mode };
     },
 
     /* POST /api/banco/webhook → [status, body]. */
     async webhook(req) {
-      const dataId = req.query?.['data.id'] ?? req.body?.data?.id ?? req.query?.id;
-      const requestId = req.get('x-request-id') || '';
-      const sig = verifySignature({ secret: env.BANCO_MP_WEBHOOK_SECRET, header: req.get('x-signature'), requestId, dataId: dataId ? String(dataId) : '', now: clock() });
-      if (!sig.ok) {
-        logger.warn?.(`[banco] webhook con firma inválida (${sig.reason})`);
-        return [401, { ok: false, error: 'invalid_signature' }];
-      }
-      const type = String(req.query?.type || req.body?.type || req.query?.topic || '');
-      if (!/preapproval/.test(type) || !dataId) return [200, { ok: true, ignored: 'type' }];
-      if (!mp.configured) return [503, { ok: false, error: 'payments_not_configured' }];
-      let pre;
-      try {
-        pre = await mp.getPreapproval(dataId);
-      } catch (err) {
-        logger.error(`[banco] mp leer preapproval: ${err.message}`);
-        /* 5xx: Mercado Pago reintenta la notificación más tarde. */
-        return [502, { ok: false, error: 'mp_error' }];
-      }
-      const preId = String(pre.id ?? dataId);
-      /* El dueño lo dice external_reference (= userId, lo pusimos al crear el preapproval y Mercado Pago
-         lo devuelve leído desde su API, no desde el cuerpo). El id del preapproval queda de respaldo. */
+      const parsed = await payments.parseWebhook(req, clock());
+      if (parsed.reply) return parsed.reply;
+      const ev = parsed.event;
+      /* El dueño lo dice la referencia externa (= userId, leída desde la API del proveedor, no del
+         cuerpo). El id externo queda de respaldo. */
       let sub = null;
-      if (/^[a-f0-9]{24}$/i.test(String(pre.external_reference || ''))) {
-        const user = await User.findById(pre.external_reference);
+      if (/^[a-f0-9]{24}$/i.test(String(ev.userRef || ''))) {
+        const user = await User.findById(ev.userRef);
         if (user) sub = await BancoSubscription.findOneAndUpdate({ userId: user._id }, { $setOnInsert: { status: 'pending', source: 'mp' } }, { upsert: true, new: true });
       }
-      if (!sub) sub = await BancoSubscription.findOne({ 'mp.preapprovalId': preId });
+      if (!sub) sub = await BancoSubscription.findOne({ 'billing.externalId': ev.externalId });
       if (!sub) return [200, { ok: true, ignored: 'unknown_subscription' }];
-      /* Idempotencia por notificación: la misma (x-request-id) dos veces no hace nada. */
-      const key = requestId || `${preId}:${pre.status}:${pre.last_modified || ''}`;
       const claimed = await BancoSubscription.findOneAndUpdate(
-        { _id: sub._id, processedEvents: { $ne: key } },
-        { $push: { processedEvents: { $each: [key], $slice: -MAX_EVENTS } }, $set: { 'mp.preapprovalId': preId, 'mp.status': pre.status, 'mp.updatedAt': now() } },
+        { _id: sub._id, processedEvents: { $ne: ev.key } },
+        {
+          $push: { processedEvents: { $each: [ev.key], $slice: -MAX_EVENTS } },
+          $set: { 'billing.provider': payments.id, 'billing.externalId': ev.externalId, 'billing.status': ev.providerStatus, 'billing.updatedAt': now() },
+        },
         { new: true }
       );
       if (!claimed) return [200, { ok: true, duplicate: true }];
-      const target = MP_TO_STATUS[pre.status];
-      if (!target) return [200, { ok: true, status: claimed.status }];
-      const changed = await transition(sub._id, target, 'mp');
-      return [200, { ok: true, status: target, changed: Boolean(changed) }];
+      if (!ev.access) return [200, { ok: true, status: claimed.status }];
+      const changed = await transition(sub._id, ev.access, 'mp');
+      return [200, { ok: true, status: ev.access, changed: Boolean(changed) }];
     },
 
-    /* GET /api/banco/projects: repos solo para un suscriptor activo (RN-02). */
+    /* ─── Posts */
+    async postList() {
+      return { posts: (await posts.listPublished()).map(summary) };
+    },
+    async post(slug) {
+      return { post: publicView(await posts.bySlug(slug)) };
+    },
+    /* Lo exclusivo (repo + video completo): 401 sin sesión, 402 sin suscripción activa. */
+    async postPrivate(user, slug) {
+      requireUser(user);
+      const post = await posts.bySlug(slug);
+      const sub = await activeSub(user);
+      if (!sub) throw new HttpError(402, 'subscription_required', 'Suscríbete para ver el código y el video completo');
+      return { ...subscriberView(post), github: view(sub).github, githubUsername: sub.githubUsername || null };
+    },
+    /* Compatibilidad: todos los repos del banco para un suscriptor activo. */
     async projects(user) {
       requireUser(user);
-      const sub = await BancoSubscription.findOne({ userId: user._id });
-      if (sub?.status !== 'active') throw new HttpError(402, 'subscription_required', 'Suscríbete para ver el código de los proyectos');
+      const sub = await activeSub(user);
+      if (!sub) throw new HttpError(402, 'subscription_required', 'Suscríbete para ver el código de los proyectos');
+      const list = await posts.listPublished();
       return {
         github: view(sub).github,
         githubUsername: sub.githubUsername || null,
-        projects: catalog.map((p) => ({ slug: p.slug, name: p.name, repo: p.repo, repoUrl: `https://github.com/${p.repo}` })),
+        projects: list.filter((p) => p.repo).map((p) => ({ slug: p.slug, name: p.title, repo: p.repo, repoUrl: `https://github.com/${p.repo}` })),
       };
     },
 
-    /* ─── Admin (superadmin): lista y acceso manual. */
+    /* ─── Admin (superadmin): suscriptores y posts. */
     async adminList(user) {
       requireAdmin(user);
       const subs = await BancoSubscription.find({}).sort({ createdAt: -1 }).limit(500).lean();
       const users = await User.find({ _id: { $in: subs.map((s) => s.userId) } }, { email: 1, name: 1 }).lean();
       const byId = new Map(users.map((u) => [String(u._id), u]));
       return {
-        subscribers: subs.map((s) => ({
-          id: String(s._id),
-          email: byId.get(String(s.userId))?.email || null,
-          name: byId.get(String(s.userId))?.name || '',
-          ...view(s),
-          createdAt: s.createdAt,
-        })),
+        subscribers: subs.map((s) => ({ id: String(s._id), email: byId.get(String(s.userId))?.email || null, name: byId.get(String(s.userId))?.name || '', ...view(s), createdAt: s.createdAt })),
       };
     },
 
-    async adminSet(user, id, target) {
+    /* Dar / quitar acceso. Con `repo`, solo a ese proyecto (sin tocar el estado de la suscripción). */
+    async adminSet(user, id, target, { repo = null } = {}) {
       requireAdmin(user);
       if (!/^[a-f0-9]{24}$/i.test(String(id))) throw new HttpError(404, 'not_found', 'Suscriptor no encontrado');
       const sub = await BancoSubscription.findById(id);
       if (!sub) throw new HttpError(404, 'not_found', 'Suscriptor no encontrado');
-      const changed = await transition(sub._id, target, 'admin');
-      /* Ya estaba en ese estado: reintenta GitHub (p.ej. una invitación que falló). */
-      if (!changed) {
-        if (target === 'active') await grantGithub(sub);
-        else await revokeGithub(sub);
+      if (repo) {
+        if (!(await posts.repos()).includes(repo)) throw new HttpError(400, 'invalid_repo', 'Ese repo no es de un proyecto publicado del banco');
+        if (target === 'active') await grantGithub(sub, repo);
+        else await revokeGithub(sub, repo);
+      } else {
+        const changed = await transition(sub._id, target, 'admin');
+        /* Ya estaba en ese estado: reintenta GitHub (p.ej. una invitación que falló). */
+        if (!changed) {
+          if (target === 'active') await grantGithub(sub);
+          else await revokeGithub(sub);
+        }
       }
       return { subscriber: view(await BancoSubscription.findById(id)) };
+    },
+
+    /* Tras publicar un proyecto nuevo con repo: invita a todos los suscriptores activos. */
+    async adminSyncAccess(user) {
+      requireAdmin(user);
+      const subs = await BancoSubscription.find({ status: 'active' });
+      for (const s of subs) await grantGithub(s);
+      return { synced: subs.length };
+    },
+
+    async adminPosts(user) {
+      requireAdmin(user);
+      return { posts: (await posts.adminList()).map((p) => ({ ...p, id: String(p._id), _id: undefined })) };
+    },
+    async adminCreatePost(user, body) {
+      requireAdmin(user);
+      return { post: await posts.create(body) };
+    },
+    async adminUpdatePost(user, id, body) {
+      requireAdmin(user);
+      return { post: await posts.update(id, body) };
+    },
+    async adminDeletePost(user, id) {
+      requireAdmin(user);
+      return posts.remove(id);
+    },
+    adminPreview(user, body) {
+      requireAdmin(user);
+      return { html: renderMarkdown(String(body?.body ?? '').slice(0, 200_000)) };
     },
   };
 }
